@@ -1,0 +1,48 @@
+{
+  "framework": null,
+  "installCommand": "cd frontend/svelte && bun install --frozen-lockfile --ignore-scripts",
+  "buildCommand": "cd frontend/svelte && MSO_DEMO_MODE=1 bun run build",
+  "outputDirectory": "frontend/svelte/build",
+  "routes": [
+    {
+      "src": "/(.*)",
+      "headers": {
+        "Content-Security-Policy": "connect-src 'self'; frame-src 'self' blob:; object-src 'none'; form-action 'none'; base-uri 'self'; frame-ancestors https://manef.dev https://www.manef.dev",
+        "X-Robots-Tag": "noindex"
+      },
+      "continue": true
+    },
+    {
+      "src": "/(?:demo|mso/demo)/?",
+      "status": 308,
+      "headers": {
+        "Location": "/"
+      }
+    },
+    {
+      "src": "/install/?",
+      "status": 308,
+      "headers": {
+        "Location": "https://manef.dev/mso/install"
+      }
+    },
+    {
+      "src": "/docs/(.+)",
+      "status": 308,
+      "headers": {
+        "Location": "https://manef.dev/mso/docs/$1"
+      }
+    },
+    {
+      "handle": "filesystem"
+    },
+    {
+      "src": "/(?:agent-group|agent-vault|apps|assistant|bot-desktops|browser|camoufox|channels|clipboard|create-app|devices|docs|editor|explorer|extensions|files|image-editor|infra|inspector|integrations|jellykit|jellykit-audio|jellykit-developer|jellykit-images|jellykit-pdf|jellykit-video|login|media|media-studio|memory|n8n|organization|packages|pickers|processes|reel-editor|services|settings|shell-settings|store|t3|task-manager|task-scheduler|terminal|workflows)(?:/.*)?",
+      "methods": [
+        "GET",
+        "HEAD"
+      ],
+      "dest": "/index.html"
+    }
+  ]
+}
