@@ -1,6 +1,7 @@
 import { buildStaticGetMap, HOME, TS, EPOCH } from "./demo-fixtures.ts";
 import { demoDevices } from "./demo-devices.ts";
 import { createVirtualFs, json } from "./demo-fs.ts";
+import { createDemoAlfa } from "./demo-alfa.ts";
 
 function demoResources(params: URLSearchParams): Response {
   const text = JSON.stringify({
@@ -36,6 +37,7 @@ async function parseBody(input: RequestInfo | URL, init?: RequestInit): Promise<
 export function createDemoResponder(baseFetch?: typeof fetch): typeof fetch {
   const fs = createVirtualFs(), staticGet = buildStaticGetMap();
   const devices = demoDevices(EPOCH);
+  const alfa = createDemoAlfa();
   let prefs: Record<string, unknown> = {
     tweaks: { theme: "system", reducedMotion: false, reduceGlass: false, highContrast: false, fontScale: 100, shell: { desktop: "macos", mobile: "ios" }, wallpaper: "auto" },
     quicklinks: [{ id: "ql-docs", title: "MSO Docs", url: "https://example.com/mso-docs" }], updates: { auto: false, channel: "stable" }, updatedAt: EPOCH,
@@ -47,6 +49,8 @@ export function createDemoResponder(baseFetch?: typeof fetch): typeof fetch {
     const url = new URL(rawUrl, "http://demo.local");
     if (!url.pathname.startsWith("/api/")) return baseFetch ? baseFetch(input, init) : new Response("Not Found", { status: 404 });
     const method = (init?.method ?? (input instanceof Request ? input.method : "GET")).toUpperCase(), p = url.pathname;
+    const reply = await alfa(p, method, url.searchParams, () => parseBody(input, init));
+    if (reply) return reply;
     if (method === "GET" && p === "/api/v1/agent-sessions" && url.searchParams.get("view") === "resources") {
       return demoResources(url.searchParams);
     }
@@ -84,7 +88,6 @@ export function createDemoResponder(baseFetch?: typeof fetch): typeof fetch {
     if (p === "/api/v1/channels" && method === "POST") return json({ ok: true, detail: CHANNEL_CHECK, channel: { lastCheck: { at: TS, ok: true, detail: CHANNEL_CHECK } } });
     if (p === "/api/v1/agent-vault" && method === "POST") return json({ ...(staticGet["/api/v1/agent-vault"] as Record<string, unknown>), changed: false });
     if (p === "/api/v1/agent-groups" && method === "POST") return json({ id: "run-demo", groupId: "grp-ops", prompt: "Demo run", turns: [], state: "completed", startedAt: TS, updatedAt: TS });
-    if (p === "/api/assistant") return new Response('data: {"type":"delta","text":"Offline demo mode is active."}\n\ndata: {"type":"done","stopReason":"end_turn"}\n\n', { status: 200, headers: { "content-type": "text/event-stream" } });
     if (p.startsWith("/api/v1/term/")) return json({ id: "demo-term", ok: true });
     if (p === "/api/v1/integrations" && url.searchParams.get("view") === "catalog") {
       const source = { id: "direct", label: "Direct", methods: [{ id: "default", label: "Default", scope: "read", fields: [] }] };
