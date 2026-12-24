@@ -7,16 +7,17 @@ import { rateLimited } from "@/lib/host/limits-api";
 import { readSetupJson } from "@/lib/infra/setup-http";
 import { deleteSshTunnel, listSshTunnels, saveSshTunnel, startSshTunnel, stopSshTunnel } from "@/lib/managed-apps/ssh-tunnel";
 
-export const runtime = "nodejs";
-export const dynamic = "force-dynamic";
-
 const headers = { "Cache-Control": "no-store, private" };
 
 export async function GET() {
   const context = await getSessionContext();
   if (!context?.session.device_id) return json({ error: "unauthorized" }, { status: 401, headers });
   if (!roleAtLeast(context.role, "owner")) return json({ error: "owner_required" }, { status: 403, headers });
-  return json(await listSshTunnels(), { headers });
+  try {
+    return json(await listSshTunnels(), { headers });
+  } catch (error) {
+    return json({ error: error instanceof Error ? error.message : "tunnel_store_unavailable" }, { status: 503, headers });
+  }
 }
 
 export async function POST(request: Request) {

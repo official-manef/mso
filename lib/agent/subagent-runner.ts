@@ -1,6 +1,9 @@
 import { randomUUID } from "node:crypto";
 import { getAgentSession } from "./session-store";
 import { prepareSelectedModel } from "@/lib/ai/selected-model-stream";
+import { resolveExplicitModelBinding, type ModelBindingDeps } from "./subagent-model-binding";
+import { readConfig, readOAuthBundle } from "@/lib/config/store";
+import { codexModels } from "@/lib/ai/oauth/codex";
 import { allows, parseScope, type Scope } from "@/lib/capabilities/scope";
 import type { CapabilityRuntime } from "@/lib/capabilities/runtime";
 import type { CapabilityRunContext } from "@/lib/capabilities/tool";
@@ -30,7 +33,21 @@ function maxTimeoutMs(): number {
   return intEnv("OS_SUBAGENT_MAX_TIMEOUT_MS", MAX_TIMEOUT_MS, 1_000, 7_200_000);
 }
 const DENY_PREFIXES = ["agent_session_", "agent_memory_", "local_agent_", "a2a_"];
-const DENY_EXACT = new Set(["agent_subagent_run", "project_agent_run"]);
+const DENY_EXACT = new Set([
+  "agent_subagent_run",
+  "project_agent_run",
+  "mso_agent",
+  "mso_session",
+  "mso_a2a",
+  "mso_memory",
+]);
+
+/** Production wiring for the optional exact-model check; tests inject their own. */
+const defaultModelBindingDeps: ModelBindingDeps = {
+  readCustomProviders: async () => (await readConfig()).customProviders,
+  readOAuthBundle: (provider) => readOAuthBundle(provider),
+  listCodexModels: (bundle) => codexModels(bundle as Parameters<typeof codexModels>[0]),
+};
 function allowedTool(name: string): boolean {
   return !DENY_EXACT.has(name) && !DENY_PREFIXES.some(prefix => name.startsWith(prefix));
 }
@@ -55,6 +72,9 @@ export async function runSessionSubagent(input: {
   maxTurns?: number;
   timeoutMs?: number;
   explicitContext?: string;
+  /** Optional exact model request; both fields are required together and verified. */
+  model?: string;
+  modelProvider?: string;
   capabilities: CapabilityRuntime;
   authority: CapabilityRunContext;
 }) {
@@ -71,7 +91,13 @@ export async function runSessionSubagent(input: {
   const subagentId = `subagent_${randomUUID()}`;
   const authority = { ...input.authority, principal: input.authority.principal ?? input.principal, scope: maxScope, capabilities: input.capabilities };
   const toolDefs = (context: CapabilityRunContext) => input.capabilities.list(context.scope, context).filter(tool => allows(context.scope, tool.scope) && allowedTool(tool.name) && (!context.allowedTools || context.allowedTools.includes(tool.name)));
-  const prepared = await prepareSelectedModel();
+  const preparedModel = await resolveExplicitModelBinding(
+    { model: input.model, provider: input.modelProvider },
+    defaultModelBindingDeps
+  );
+  // Resolved before this point, so an unavailable or unverifiable request never
+  // reaches a provider and never falls back to the session default.
+  const prepared = await prepareSelectedModel(preparedModel);
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(new Error("subagent timeout")), timeoutMs);
   const signal = AbortSignal.any([controller.signal, ...(authority.signal ? [authority.signal] : [])]);

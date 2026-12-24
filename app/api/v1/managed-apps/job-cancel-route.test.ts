@@ -6,8 +6,6 @@
 // assumed: this verb ends someone's running update.
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-vi.mock("server-only", () => ({}));
-
 const demo = vi.hoisted(() => ({ value: false }));
 const authed = vi.hoisted(() => ({ value: true }));
 const requiredRoles = vi.hoisted(() => [] as Array<string | undefined>);

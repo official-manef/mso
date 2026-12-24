@@ -12,8 +12,10 @@ on:
 permissions:
   contents: read
 
+# Only a pull request may cancel its predecessor. Every other run gets its own group: a shared one
+# let the nightly audit or the next merge cancel the only verification of a commit on main.
 concurrency:
-  group: security-core-${{ github.ref }}
+  group: security-core-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
   cancel-in-progress: true
 
 jobs:
@@ -25,6 +27,10 @@ jobs:
       - name: Checkout full history
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          # Scan the commits under review, not GitHub's synthetic refs/pull/<n>/merge
+          # commit. That merge commit is recreated on every push, so its fingerprint can
+          # never be allowlisted, and its content is already covered by the head commits.
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
           fetch-depth: 0
           persist-credentials: false
 
@@ -34,7 +40,7 @@ jobs:
             --cap-drop=ALL --security-opt=no-new-privileges --read-only \
             -v "$PWD:/repo:ro" \
             zricethezav/gitleaks@sha256:c00b6bd0aeb3071cbcb79009cb16a60dd9e0a7c60e2be9ab65d25e6bc8abbb7f \
-            git --no-banner --redact --log-opts="--all --full-history --diff-merges=first-parent" \
+            git --no-banner --redact --log-opts="HEAD --full-history --diff-merges=first-parent" \
             --gitleaks-ignore-path /repo/.gitleaksignore /repo
 
   trivy:
@@ -131,10 +137,10 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          mapfile -t files < <(git grep -Il '^#!.*sh' -- '*.sh' 'bin/*' 'scripts/*' 'claude-skills/*' || true)
+          list="$(git grep -Il '^#!.*sh' -- '*.sh' 'bin/*' 'scripts/*' 'claude-skills/*')"
+          mapfile -t files <<<"$list"
           args=()
           for file in "${files[@]}"; do args+=("/src/$file"); done
-          ((${#args[@]} > 0)) || { echo "No shell entrypoints found"; exit 0; }
           docker run --rm --user "$(id -u):$(id -g)" -v "$PWD:/src:ro" \
             koalaman/shellcheck-alpine@sha256:9955be09ea7f0dbf7ae942ac1f2094355bb30d96fffba0ec09f5432207544002 \
             shellcheck --severity=warning -e SC1090,SC2034 "${args[@]}"

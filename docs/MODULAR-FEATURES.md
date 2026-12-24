@@ -5,7 +5,7 @@
 
 ## 1. Independent feature updates (`~/.mso/features/`)
 
-Built-in slices under `frontend/slices/` compile into the core Next.js bundle. When a feature
+Built-in UI modules under `frontend/svelte/src/lib/` compile into the core Svelte 5 static bundle. When a feature
 should ship and update independently of the MSO core release cycle, package it as a **modular
 feature** under owner-private `~/.mso/features/<id>/` (override via `MSO_FEATURES_DIR`).
 
@@ -13,7 +13,7 @@ feature** under owner-private `~/.mso/features/<id>/` (override via `MSO_FEATURE
 
 ```text
 <package>/
-  manifest.json   # schemaVersion: 1, id, version, title, minRole, entry, integrity
+  manifest.json   # schemaVersion: 1, id, version, title, minRole, entry, integrity, files
   dist/
     index.html    # entry file + any local JS/CSS/media assets
 ```
@@ -26,7 +26,7 @@ bun run feature:pack init ~/my-features/ops-board ops-board "Ops Board"
 
 # 2. Edit dist/index.html (or build your bundle into dist/) and bump manifest.json version
 
-# 3. Validate, compute SHA-256 entry integrity, and atomically swap into ~/.mso/features/ops-board
+# 3. Validate, compute full-package SHA-256 file hashes, and atomically swap into ~/.mso/features/ops-board
 bun run feature:pack deploy ~/my-features/ops-board
 
 # 4. Inspect or uninstall
@@ -39,12 +39,17 @@ assets from `GET /api/v1/features/<id>/asset/<...path>` with:
 
 - Live device-role authorization (`roleAtLeast(role, manifest.minRole)` on both listing and asset reads).
 - Canonical `realpath` containment inside `dist/` (symlinks escaping the package are refused).
-- SHA-256 integrity verification on the entry file (`manifest.integrity`).
-- Same-origin sandboxed iframe framing (`X-Frame-Options: SAMEORIGIN`, `frame-ancestors 'self'`,
-  `X-Content-Type-Options: nosniff`, `Referrer-Policy: no-referrer`, `Cache-Control: no-store, private`).
+- Full-package SHA-256 integrity verification across all packaged files under `dist/` (`manifest.integrity`
+  for the entry plus per-file hashes in `manifest.files`, verified on every served asset so any tampered
+  JS/CSS/HTML/media file fails closed).
+- Opaque-origin sandboxed iframe framing: responses send `Content-Security-Policy` with
+  `sandbox allow-scripts` and `frame-ancestors 'self'` alongside `X-Frame-Options: SAMEORIGIN`,
+  `X-Content-Type-Options: nosniff`, `Referrer-Policy: no-referrer`, and `Cache-Control: no-store, private`,
+  paired with `<iframe sandbox="allow-scripts">` (never `allow-same-origin`) so framed feature scripts
+  run in an opaque unique origin and cannot access cockpit cookies or invoke `/api/v1/*`.
 
 Reloading the feature window (or refocusing the shell) loads the updated version immediately
-without rebuilding Next.js or restarting `mso.service`.
+without rebuilding the Svelte 5 / Rust core or restarting `mso.service`.
 
 ## 2. Dynamic change-aware gates
 
@@ -58,7 +63,7 @@ bun run gate:plan
 # Execute only the checks matching the current diff (docs-only, svelte-only, modular slice, or full)
 bun run gate:smart
 
-# Include isolated Next build + affected E2E journeys only
+# Include isolated production build + affected E2E journeys only
 bun run gate:smart -- --with-build
 
 # Force the complete release gate
@@ -68,16 +73,21 @@ bun run gate:smart -- --full
 Additional build and release speedups:
 
 - `scripts/verify-build.sh` uses `cp -a --reflink=auto` when staging `node_modules`, supports
-  `MSO_VERIFY_E2E_FILTER`, supports bounded parallel E2E workers (`MSO_E2E_JOBS=2`), and can
-  export its verified `.next` directory via `MSO_EXPORT_NEXT_DIR`.
-- `scripts/self-update.sh` stages and atomically promotes the verified `.next` artifact from
-  `verify-build.sh` via `scripts/lib/promote-next-build.sh`, eliminating the duplicate in-place
-  `next build`.
-- `scripts/run-svelte-if-changed.mjs` skips the five isolated Svelte steps during local `verify`
-  when `frontend/svelte/**` is untouched (always runs in `CI=true` or `MSO_VERIFY_FULL=1`).
+  `MSO_VERIFY_E2E_FILTER`, and supports bounded parallel E2E workers (`MSO_E2E_JOBS=2`).
+- `scripts/self-update.sh` verifies and promotes the built Svelte 5 (`frontend/svelte/build`) and
+  Rust Shell artifacts cleanly, avoiding redundant rebuild work.
+- `scripts/run-svelte-if-changed.mjs` skips the isolated Svelte steps during local `verify`
+  when `frontend/svelte/**` is untouched (always runs in `CI=true` or `MSO_VERIFY_FULL=1`), and
+  skips redundant `svelte:install` when `frontend/svelte/node_modules` already exists and Svelte
+  dependencies did not change so parallel worktrees do not race on `bun install`.
 - `scripts/gates.sh` automatically runs `scripts/run-smart-gate.mjs --pr-fast` on non-`main`
-  feature branches (~20-45s instead of ~12 min), while pushes to `main` (`bun run ship`) and
-  `bun run pr:local` (`MSO_GATE_FULL=1`) keep the complete release gate.
+  feature branches (~5-45s scoped to `docs-only`, `rust-only`, `svelte-only`, or affected
+  `lib/*` domains with per-worktree receipt caching and `VITEST_MAX_WORKERS=2`), runs the
+  verified `--docs-main` gate for strictly docs-only pushes on `main`, and keeps the complete
+  release gate for code pushes to `main` (`bun run ship`) and `bun run pr:local` (`MSO_GATE_FULL=1`).
+- `frontend/svelte/tests/browser.mjs` binds Vite preview to an ephemeral free loopback port
+  (`127.0.0.1:0` -> `--strictPort`) instead of hardcoded `4173`, so multiple parallel agent
+  worktrees can run browser E2E concurrently without port collisions.
 
 ### Conflict-free PR docs (`docs/progress/` & `docs/CHANGELOG.md`)
 
@@ -89,13 +99,12 @@ Additional build and release speedups:
 
 ## 3. Automated feature governance (`check:features`)
 
-Every slice under `frontend/slices/` is classified in `frontend/slices/feature-contracts.ts`
+Every UI module under `frontend/svelte/src/lib/` is classified in `frontend/svelte/src/lib/feature-contracts.ts`
 and checked automatically by `node scripts/check-features.mjs` (wired into `bun run check`)
 against ratchets in `feature.boundaries.json`:
 
-- Every slice must declare a contract (`surfaceKind`, `minRole`, `stateStrategy`, `updatableTier`).
-- Every slice must expose an `index.ts` or `index.tsx` barrel and at least one colocated unit test.
-- New `window.confirm` / `alert` / `prompt` calls, new direct `localStorage` slices, new `frame`
-  slices missing `AppFrame`, and new minified single-line files (>400 chars) are blocked by ratchets.
-- Use `<ConfirmDialog>` (from `@/features/appshell`) instead of `window.confirm()` and
-  `featureFetch()` (from `@/lib/os-api`) for standardized 401/403/JSON error handling.
+- Every module must declare a contract (`surfaceKind`, `minRole`, `stateStrategy`, `updatableTier`).
+- New `window.confirm` / `alert` / `prompt` calls, new direct `localStorage` usage outside ratified
+  boundaries, and new minified single-line files (>400 chars) are blocked by ratchets.
+- Use shared shell confirm dialogs instead of `window.confirm()` and `host-api.ts` helpers for
+  standardized 401/403/JSON error handling.

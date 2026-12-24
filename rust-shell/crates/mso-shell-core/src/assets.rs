@@ -80,8 +80,9 @@ impl AssetRoot {
             }
         }
 
-        // Only extensionless client navigation paths fall back to index.html;
-        // missing static chunks/assets must return 404 (never wrong-MIME HTML).
+        // Only extensionless client navigation paths fall back to index.html here;
+        // missing static chunks/assets must return 404 (never wrong-MIME HTML). The
+        // server retries a dotted path when the request is a document navigation.
         let last_segment = rel.rsplit('/').next().unwrap_or("");
         if last_segment.contains('.') {
             return Err(AssetError::NotFound);
@@ -89,7 +90,7 @@ impl AssetRoot {
         self.resolve_index()
     }
 
-    fn resolve_index(&self) -> Result<ResolvedAsset, AssetError> {
+    pub(crate) fn resolve_index(&self) -> Result<ResolvedAsset, AssetError> {
         let index = self.canonical_root.join("index.html");
         let canon = fs::canonicalize(&index).map_err(|_| AssetError::NotFound)?;
         if !canon.starts_with(&self.canonical_root) || !canon.is_file() {
@@ -101,6 +102,13 @@ impl AssetRoot {
             immutable: false,
             is_html: true,
         })
+    }
+
+    pub(crate) fn resolve_sidecar(&self, asset: &ResolvedAsset, suffix: &str) -> Option<PathBuf> {
+        let mut sidecar = asset.path.as_os_str().to_owned();
+        sidecar.push(suffix);
+        let path = fs::canonicalize(sidecar).ok()?;
+        (path.starts_with(&self.canonical_root) && path.is_file()).then_some(path)
     }
 }
 
@@ -126,12 +134,18 @@ fn content_type_for(path: &Path) -> &'static str {
         "js" | "mjs" => "application/javascript; charset=utf-8",
         "css" => "text/css; charset=utf-8",
         "json" => "application/json; charset=utf-8",
+        "webmanifest" => "application/manifest+json; charset=utf-8",
         "svg" => "image/svg+xml",
         "png" => "image/png",
         "webp" => "image/webp",
+        "jpg" | "jpeg" => "image/jpeg",
+        "gif" => "image/gif",
         "ico" => "image/x-icon",
         "woff2" => "font/woff2",
         "wasm" => "application/wasm",
+        "pdf" => "application/pdf",
+        "webm" => "video/webm",
+        "wav" => "audio/wav",
         "txt" => "text/plain; charset=utf-8",
         _ => "application/octet-stream",
     }
@@ -164,6 +178,7 @@ mod tests {
         assert_eq!(js.content_type, "application/javascript; charset=utf-8");
 
         assert_eq!(root.resolve("/_app/immutable/missing.js"), Err(AssetError::NotFound));
+        assert_eq!(root.resolve("/wallpapers/missing.webp"), Err(AssetError::NotFound));
         assert_eq!(root.resolve("/api/auth/me"), Err(AssetError::ReservedPath));
         assert_eq!(root.resolve("/_next/static/chunk.js"), Err(AssetError::ReservedPath));
         assert_eq!(root.resolve("/mcp"), Err(AssetError::ReservedPath));

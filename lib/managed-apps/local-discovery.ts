@@ -1,4 +1,3 @@
-import "server-only";
 import { promises as fs } from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -38,7 +37,8 @@ async function listDockerRows(): Promise<{ available: boolean; rows: DockerRow[]
     const trimmed = line.trim();
     if (!trimmed) continue;
     const [name = "", image = "", state = "", ports = ""] = trimmed.split("\t");
-    if (name) rows.push({ name, image, running: state.toLowerCase() === "running", ports });
+    // The parked half of an interrupted container replacement is MSO's own.
+    if (name && !name.endsWith(".mso-previous")) rows.push({ name, image, running: state.toLowerCase() === "running", ports });
   }
   return { available: true, rows };
 }
@@ -181,6 +181,18 @@ async function inspectOne(
 }
 
 export async function discoverLocalApps(): Promise<LocalDiscoverySnapshot> {
+  if (process.env.MSO_MANAGED_APPS_ISOLATE === "1") {
+    return {
+      schemaVersion: 1,
+      checkedAt: new Date().toISOString(),
+      dockerAvailable: false,
+      apps: listManagedAppDefinitions().map((def) => ({
+        id: def.id, name: def.name, description: def.description, managedAppId: def.id,
+        ownership: "not-found", running: false, source: "none", recommendedAction: "install",
+        hint: `Not installed on this computer yet. Install with one click or connect a remote ${def.name} server.`,
+      })),
+    };
+  }
   const [managedViews, docker] = await Promise.all([listManagedApps(), listDockerRows()]);
   const byId = new Map(managedViews.map((v) => [v.id, v]));
   const apps: DiscoveredLocalApp[] = [];

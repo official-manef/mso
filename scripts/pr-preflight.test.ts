@@ -25,6 +25,11 @@ describe("agent PR preflight", () => {
     expect(preflight).toContain("CodeQL");
     expect(preflight).not.toContain("continue-on-error");
   });
+  it("checks the committed changelog as strictly as a PR before the expensive gate", () => {
+    const check = preflight.indexOf("MSO_CHANGELOG_STRICT=1 node scripts/gen-changelog.mjs --check || fail");
+    expect(check).toBeGreaterThan(0);
+    expect(check).toBeLessThan(preflight.indexOf("MSO_GATE_FULL=1 bash scripts/gates.sh"));
+  });
   it("keeps shell and SAST scanner digests pinned to the required CI checks", () => {
     for (const name of ["semgrep/semgrep", "koalaman/shellcheck-alpine"]) {
       const image = preflight.match(new RegExp(name.replace("/", "\\/") + "@sha256:[a-f0-9]{64}"))?.[0];
@@ -32,7 +37,12 @@ describe("agent PR preflight", () => {
       expect(securityCI).toContain(image);
       expect(securityUltimate).toContain(image);
     }
-    expect(preflight).toContain("--strict --error /src");
+    // Local parity with the CI scan set. The flags are asserted individually,
+    // not as one literal: the local runner also raises the per-file timeout
+    // because a laptop cannot clear the default budget on large tracked docs.
+    for (const flag of ["--strict", "--error", "--timeout", "/src"]) {
+      expect(preflight).toContain(flag);
+    }
     expect(preflight).toContain("--severity=warning -e SC1090,SC2034");
   });
 });

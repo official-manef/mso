@@ -17,42 +17,29 @@
     "moduleResolution": "bundler",
     "resolveJsonModule": true,
     "isolatedModules": true,
-    "jsx": "react-jsx",
+    "erasableSyntaxOnly": true,
     "incremental": true,
-    "plugins": [
-      {
-        "name": "next"
-      }
-    ],
     "baseUrl": ".",
     "paths": {
       "@/*": [
         "./*"
       ],
       "@/shared/*": [
-        "./components/shared/*",
         "./lib/shared/*"
-      ],
-      "@/features/*": [
-        "./frontend/slices/*"
       ]
     },
     "noUnusedLocals": true,
     "noUnusedParameters": true
   },
   "include": [
-    "next-env.d.ts",
-    "**/*.ts",
-    "**/*.tsx",
-    ".next/types/**/*.ts",
-    ".next/dev/types/**/*.ts"
+    "**/*.ts"
   ],
   "exclude": [
     "node_modules",
+    ".next/**",
     ".worktrees/**",
     "**/.worktrees/**",
     ".claude/worktrees/**",
-    "frontend/slices/**/slice.contract.ts",
     "**/zz-*",
     "frontend/svelte/**"
   ]

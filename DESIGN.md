@@ -2,10 +2,15 @@
 
 Dial: ENERGY 1 / RHYTHM 2 / MOTION 2
 
-Design direction source for MSO (antislop R-37). Every value below is transcribed from
-code that already ships in this repository. Each claim cites the file it came from. Where
-the repository does not decide a field, the line says `UNSET` and names the missing
-decision.
+Design direction source for MSO (antislop R-37). Every value below is transcribed from code
+that ships in this repository. Each claim cites the file it came from. Where the repository
+does not decide a field, the line says `UNSET` and names the missing decision.
+
+Scope note: the shipped cockpit is the Svelte 5 static UI under `frontend/svelte/src/`. Its
+stylesheet is `frontend/svelte/src/styles.css` imported once by
+`frontend/svelte/src/lib/shell/WorkspaceRoot.svelte`, plus per-shell chrome in
+`frontend/svelte/src/lib/shell/os-chrome.css`. Legacy `app/globals.css` has been retired
+and deleted; `scripts/check-contrast.mjs` scans `frontend/svelte/src/styles.css` directly.
 
 ## 1. Identity
 
@@ -20,43 +25,48 @@ product states it explicitly in `CLAUDE.md`:
 > metaphor over a vertical-slice stack; value is utility (terminal/files/monitor/
 > browser), not an OS.
 
-Five shell presentations are registered in `frontend/slices/appshell/registry/shells.tsx`
-(`ShellId = "macos" | "windows" | "dashboard" | "ios" | "android"`), with defaults
-`{ desktop: "macos", mobile: "ios" }`. Each shell has its own design contract under
-`frontend/slices/appshell/design/<shell>/design.md`. Shared behavior, per-shell
-presentation: see `frontend/slices/appshell/design/README.md`.
+Five shell presentations are registered in `frontend/svelte/src/lib/shell/chrome-profile.ts`
+(`ChromeProfile = "macos" | "windows" | "dashboard" | "ios" | "android"`), with per-shell
+presentation profiles in `frontend/svelte/src/lib/shell/shell-design.ts`
+(`SHELL_DESIGN_PROFILES`), independent desktop and mobile defaults
+`{ desktop: "macos", mobile: "ios", override: "auto" }` in
+`frontend/svelte/src/lib/shell/shell-prefs-store.ts:39-44`, and shell chrome styling in
+`frontend/svelte/src/lib/shell/os-chrome.css`. Shared behaviour, per-shell presentation:
+see `docs/FRONTEND-CONTRACT.md`.
+
+The mobile boundary is `MOBILE_VIEWPORT_MAX_PX = 640` (`chrome-profile.ts:11`).
 
 ## 2. Palette
 
 ### Default state: no preset
 
-The shipped default is NOT a registry preset. `lib/appearance/types.ts:80` sets
-`preset: null` in `TWEAK_DEFAULTS`, and `lib/appearance/store.tsx:112-113` calls
-`applyPreset(tweaks.preset)` only when a preset is set, otherwise `clearPreset()`. That
-fallback is documented in `lib/appearance/presets/apply.ts:107` as "back to the stock os-rr
-palette", which lives in `app/globals.css:9-113`. So a user who has chosen nothing sees the
-stock tokens, not `modern-minimal`.
+The shipped default is NOT a registry preset. `lib/appearance/types.ts` sets `preset: null`
+in `TWEAK_DEFAULTS`, and the stock tokens a visitor sees come from
+`frontend/svelte/src/styles.css:1-186`, which declares three blocks: light at `:root`
+(line 1), `prefers-color-scheme: dark` (line 50), explicit `[data-theme="dark"]` (line 97) and
+explicit `[data-theme="light"]` (line 143).
 
-Stock core colors, read from `app/globals.css` (light at `:root`, dark at
-`[data-theme="dark"]`, with the shadcn bridge resolved through `var()`):
+Stock core colours, read from `frontend/svelte/src/styles.css`:
 
-| Token | Light | Dark | Source |
+| Token | Light | Dark | Line |
 |---|---|---|---|
-| `--background` | `#f4f4f7` (via `--surface`) | `#1b1b20` (via `--surface`) | `globals.css:67`, `:145`, `:87` |
-| `--foreground` | `#1c1c1f` (via `--text`) | `#f2f2f5` (via `--text`) | `globals.css:46`, `:129`, `:88` |
-| `--primary` | `#1f6df0` (via `--accent`) | `#1f6df0` (not redefined in dark) | `globals.css:43`, `:93` |
-| `--accent` | `rgba(0, 0, 0, 0.05)` (via `--accent-bg` then `--hover`) | `rgba(255, 255, 255, 0.08)` | `globals.css:99`, `:71`, `:149` |
-| `--card` | `rgba(248, 248, 251, 0.86)` (via `--window-bg`) | `rgba(34, 34, 40, 0.82)` | `globals.css:66`, `:144`, `:89` |
-| `--border` | `rgba(0, 0, 0, 0.1)` (via `--sep`) | `rgba(255, 255, 255, 0.1)` | `globals.css:49`, `:132`, `:110` |
+| `--surface` / `--bg` | `#f2f2f7` / `#ffffff` | `#1c1c1e` / `#1c1c1e` | `:23`, `:72`, `:119` |
+| `--text` | `#1c1c1e` | `#f2f2f5` | `:32`, `:81`, `:128` |
+| `--muted` | `#52525b` | `#b4b4c0` | `:33`, `:82`, `:129` |
+| `--accent` / `--tint` | `#1f6df0` | `#0a84ff` | `:35`, `:20` / `:84`, `:69` |
+| `--accent-text` | `#ffffff` | `#0b0b0f` | `:36` / `:85` |
+| `--card` | `#ffffff` | `#1c1c1e` | `:6`, `:103` |
+| `--panel` / `--window-bg` | `rgba(252,252,254,0.86)` / `rgba(252,252,254,0.94)` | `rgba(34,34,40,0.86)` / `rgba(28,28,30,0.94)` | `:24`, `:26` / `:73`, `:75` |
+| `--border` / `--sep` | `rgba(60,60,67,0.16)` | `rgba(255,255,255,0.13)` / `rgba(255,255,255,0.1)` | `:34`, `:10` / `:83`, `:106` |
+| `--label2` | `rgba(60,60,67,0.6)` | `rgba(235,235,245,0.6)` | `:8`, `:57`, `:104` |
 
-`--accent` was darkened from `#2f7bf6` to `#1f6df0` on purpose so primary buttons clear
-WCAG AA, per the comment at `globals.css:41-42`.
+Light accent is `#1f6df0` with `#ffffff` ink; dark accent is `#0a84ff` with `#0b0b0f` ink
+(5.39:1 WCAG AA contrast). The earlier `#3b82f6` dark value is gone from this sheet.
 
 ### Reference preset: modern-minimal
 
-`modern-minimal` is registry item 0 (`lib/appearance/presets/registry-data.json:7`) and leads
-the "Refined" group (`lib/appearance/presets/registry.ts:50-53`). It is selectable, not
-default. Values as stored in the JSON:
+`modern-minimal` is registry item 0 in `lib/appearance/presets/registry-data.json`. It is
+selectable, not default. Values as stored in the JSON:
 
 | Token | Light | Dark |
 |---|---|---|
@@ -67,190 +77,215 @@ default. Values as stored in the JSON:
 | `--card` | `oklch(1.00 0 0)` | `oklch(0.27 0 0)` |
 | `--border` | `oklch(0.93 0.01 264.53)` | `oklch(0.37 0 0)` |
 
-Applied through `lib/appearance/presets/apply.ts`, which does not paint these hex or oklch
-values directly. It derives chrome tokens (`--surface`, `--text`, `--glass-*`,
-`--window-bg`, `--dock-bg`, and `--accent` from `primary`) with `color-mix`, so any color
-format works (`apply.ts:15-48`).
+The legacy React preset applicator (`lib/appearance/presets/apply.ts`) has been removed.
+The live preset path is `frontend/svelte/src/lib/settings/theme-presets.ts`, which writes a
+`<style>` block into the document head from `buildThemePresetCss` and injects only these
+eleven variables: `--surface`, `--panel-solid`, `--panel`, `--window-bg`, `--window-head`,
+`--glass-card`, `--text`, `--muted`, `--border`, `--accent`, `--accent-text`. Everything
+else keeps its stock value.
 
-### Core color count against R-29
+There are two preset catalogues in the repository and they are not the same list:
 
-Core set is 2 neutrals plus 1 accent: surface, text, `#1f6df0`. That respects the cap of
-2 to 3 core colors plus one accent. Four semantic status colors sit outside that set and are
-not decorative: `--destructive: #ff5f57`, `--success: #34c759`, `--warning: #ff9500`,
-`--info: #0060df` (`globals.css:101-109`), each with an AA-tuned text variant
-(`--destructive-text` is `#d70015` light and `#ff5f57` dark, `globals.css:104`, `:159`).
-Stated plainly: the product ships 3 core colors, 4 semantic colors, and a registry of 36
-presets that each carry their own full palette. 7 of those are hidden from the picker
-(`lib/appearance/presets/registry.ts:44-47`, "Gimmicky presets hidden from the picker"), so
-29 are selectable. Per-screen restraint is a picker choice, not an enforced limit.
+| Catalogue | Entries | Grouping | Consumed by |
+|---|---|---|---|
+| `lib/appearance/presets/registry-data.json` | 36 | upstream tweakcn palette data | `scripts/check-contrast.mjs`, `lib/resources/report.ts` |
+| `frontend/svelte/src/lib/settings/theme-preset-*.ts` | 29 | Refined 8, Bold 5, Warm 5, Artistic 4, Dark & Moody 7 | `ThemePresetGallery.svelte` in Settings |
+
+The gallery the user actually browses is the 29-entry Svelte catalogue. Quoting "36 presets"
+as what the picker shows is wrong; 36 is the contrast-gate and registry-data count.
+
+### Core colour count against R-29
+
+Core set is 2 neutrals plus 1 accent: surface, text, `#1f6df0`. That respects the cap of 2 to
+3 core colours plus one accent. Four semantic status colours sit outside that set and are not
+decorative: `--danger: #d70015`, `--warn: #92400e`, `--ok: #166534`, each with a `-bg`
+companion (`styles.css:37-42`, dark at `:86-91`, explicit-light at `:133-138`). Stated plainly:
+the product ships 3 core colours, 3 semantic status colours with tinted backgrounds, and two
+preset catalogues that each carry their own full palette. Per-screen restraint is a picker
+choice, not an enforced limit.
 
 ## 3. Typography
 
-Two families are real in chrome, and they come from one source: the appearance tokens in
-`app/globals.css:15-16`, overridden per preset by `lib/appearance/presets/apply.ts:81-84`.
+Two families are real in chrome, from `frontend/svelte/src/styles.css:45-46`:
 
-| Token | Stock value | modern-minimal value |
-|---|---|---|
-| `--font-ui` (maps to Tailwind `--font-sans`) | `var(--font-geist-sans)` then `-apple-system, BlinkMacSystemFont, system-ui, sans-serif` | `Inter, sans-serif` then Geist fallback |
-| `--font-mono-ui` (maps to Tailwind `--font-mono`) | `var(--font-geist-mono)` then `ui-monospace, "SF Mono", Menlo, monospace` | `JetBrains Mono, monospace` then Geist Mono fallback |
-| `--font-serif` (registry only) | not defined in `globals.css` | `Source Serif 4, serif` |
+| Token | Stock value |
+|---|---|
+| `--font-sans` | `-apple-system, "SF Pro Text", BlinkMacSystemFont, "Helvetica Neue", system-ui, sans-serif` |
+| `--font-mono` | `ui-monospace, "SF Mono", Menlo, Consolas, monospace` |
+| `--font-serif` (registry only) | not defined in `styles.css`; `Source Serif 4, serif` in the preset registry |
 
 What each is for, based on actual usage:
 
-- **Mono** is for terminal and code surfaces. The repo uses `font-mono` in 142 tsx
-  occurrences, concentrated in `frontend/slices/os-terminal/` (PTY and exec terminals
-  read the token directly at `pty-terminal.tsx:54`), `frontend/slices/files-manager/`
-  (paths, sizes, zip names) and editor timelines. It is not used for chrome labels.
-- **Sans** is the chrome and app-content face: `body { font-family: var(--font-ui) }`
-  (`globals.css:222`), plus per-shell overrides that prepend a platform face, for example
-  `-apple-system, ... "SF Pro Text"` for macos and ios, `"Segoe UI Variable Text"` for
-  windows, `Roboto` for android (`globals.css:291-295`, `:494-508`).
-- **Serif** is declared by the preset registry (`modern-minimal`,
-  `registry-data.json:22`) and loaded as a webfont by
-  `lib/appearance/presets/fonts.ts`, but it appears in zero chrome or app surfaces: a repo
-  search for `font-serif` in `app/`, `frontend/`, `components/`, `lib/` returns no usage.
-  Purpose: `UNSET`. The missing decision is whether serif is a design element at all, or
-  dead registry payload inherited from tweakcn. Owner decision, not an agent guess.
+- **Mono** is for terminal, code, paths, build SHA badges and numeric readouts. In the Svelte
+  tree, `var(--font-mono)` is used 71 times: editor file explorer
+  (`editor/FileExplorerSidebar.svelte`), media readouts (`media/MediaPlayback.svelte`,
+  `media/MediaToolbar.svelte`, `media/IconPickerPanel.svelte`), create-app manifest surfaces
+  (`create-app/AppDraftForm.svelte`, `create-app/ShellAppRegistry.svelte`) and the editor
+  gutter. It is not used for general chrome labels.
+- **Sans** is the chrome and app-content face: `html, body { font-family: var(--font-sans) }`
+  (`styles.css:232`), with per-shell overrides in `os-chrome.css`.
+- **Serif** is declared by the preset registry but appears in zero Svelte chrome or app
+  surfaces. A repo search for `font-serif` in `frontend/svelte/src/` returns nothing.
+  Purpose: `UNSET`. The missing decision is whether serif is a design element at all, or dead
+  registry payload inherited from tweakcn. Owner decision, not an agent guess.
 
-Tracking scale, from the preset `theme` block (`registry-data.json:24-28`):
+Type scale, from the shipped sheet:
 
 ```
---tracking-tighter: calc(var(--tracking-normal) - 0.05em)
---tracking-tight:   calc(var(--tracking-normal) - 0.025em)
---tracking-wide:    calc(var(--tracking-normal) + 0.025em)
---tracking-wider:   calc(var(--tracking-normal) + 0.05em)
---tracking-widest:  calc(var(--tracking-normal) + 0.1em)
+h1, h2, h3  1.0625rem / 600 / -0.015em      (styles.css:369)
+h3          0.9375rem                        (styles.css:370)
+body        var(--ui-control-height) 2.5rem control floor; letter-spacing -0.01em (styles.css:233)
+dt          0.7rem uppercase, letter-spacing 0.04em (styles.css:456)
+badge       0.7rem / 600 / 0.05em uppercase (styles.css:411-413)
 ```
 
-`--tracking-normal` is `0em` in 35 of 36 presets; `supabase` sets `0.025em`. Body
-letter-spacing reads `var(--tracking-normal)` (`registry-data.json:12-16`). Real usage:
-`tracking-tight` on headings (14 files), `tracking-wide`/`tracking-widest` on uppercase
-micro-labels (42 files), for example
-`frontend/slices/reel-editor/components/clip-ui.tsx:11` and `app/install/page.tsx:63`. No
-display face exists; scale jumps are size and weight only.
+`letter-spacing: 0.05em` on uppercase micro-labels and `0.04em` on `dt` are the only tracking
+values in the sheet. No display face exists; scale jumps are size and weight only. There is
+no `--tracking-*` token family in `styles.css`; that family exists only in the preset registry
+data and is never injected.
 
 ## 4. Radius and elevation
 
-Radius has one source: `--radius`, set in `app/globals.css:79` to `0.625rem` and overridden
-per preset by `apply.ts:79-80`. Everything derives from it (`globals.css:196-199`):
+Radius has no global token in the shipped sheet: `--radius` does not exist in
+`frontend/svelte/src/styles.css`. Inside a window, `shell/feature-surface.css` sets two
+per-shell radius tokens, `--ui-control-radius` (macOS 0.4375rem, Windows and Dashboard
+0.25rem, iOS 0.625rem, Android 0.75rem) and `--feature-panel-radius`. Feature modules
+still hold 334 fixed radii that ignore them (measured 2026-12-21, pills, circles and resets
+excluded), counted by `fixedRadiusDeclarations` in `scripts/check-features.mjs`, which may
+only go down. The recurring values in the global sheet are:
 
 ```
---radius-sm: calc(var(--radius) - 4px)
---radius-md: calc(var(--radius) - 2px)
---radius-lg: var(--radius)
---radius-xl: calc(var(--radius) + 4px)
---radius-win: calc(var(--radius) + 0.125rem)
---radius-icon: 22%   (a squircle proportion, not a corner radius)
+0.375rem  (buttons, inputs, cards)     styles.css:271
+0.3rem    (compact rows)               styles.css:330
+0.5rem    (panels, feedback blocks)    styles.css:379, :419
+0.625rem  (windows)                    styles.css:452
+0.875rem  (large surfaces)             styles.css:399
+999px     (pills, badges)              styles.css:409
 ```
 
-Preset `radius` values across the registry span `0px` to `1.5rem`; `modern-minimal` is
-`0.375rem`. Per-shell overrides exist so a shell reads native without forking chrome
-(`globals.css:272-290`): macos `--shell-radius-win: 10px`, windows `8px` window with `4px`
-UI, android icon radius `50%`, dashboard dialogs `10px` (`globals.css:626-629`), and mobile
-bottom sheets at `24px` ios / `28px` android (`globals.css:682-693`).
+App icons are not a CSS radius at all: `shell/app-icons.ts:148` builds an inline SVG squircle
+`data:` URI (`squircleIconDataUri`), so an app without a `.webp` asset still gets a
+squircle rather than a monogram box. There is no `22%` radius token in the shipped sheet.
 
-Elevation is two named shadows, not a numeric scale:
+Per-shell shape differences live in
+`frontend/svelte/src/lib/shell/os-chrome.css` and the per-shell chrome components
+(macOS rounded windows, Windows crisper corners, Android circular Material shapes, Dashboard
+flat tiled panels, iOS and Android mobile sheets).
+
+Elevation is two named shadows, not a numeric scale (`styles.css:43-44` light, `:97-98` and
+`:146-147` dark):
 
 ```
---shadow-win: 0 0 0 0.5px rgba(0,0,0,0.16), 0 24px 60px -12px rgba(0,0,0,0.42), 0 8px 22px -10px rgba(0,0,0,0.3)
---shadow-pop: 0 0 0 0.5px rgba(0,0,0,0.12), 0 14px 38px -8px rgba(0,0,0,0.32)
+--shadow-win: 0 32px 96px var(--glass-shadow), 0 10px 28px -10px rgba(0,0,0,0.22)
+--shadow-pop: inset 0 0.5px 0 var(--glass-hi), 0 14px 44px var(--glass-shadow)
 ```
 
-(light, `globals.css:82-83`; dark variants at `:153-154`). Usage is narrow: 2 files use
-`var(--shadow-win)` and 4 use `var(--shadow-pop)`. Depth is doing structural work (a window
-sits above a desktop), not decoration. The registry also ships `shadow-2xs` through
-`shadow-2xl` per preset, but `apply.ts` injects only chrome tokens, `--radius` and fonts, so
-those preset shadow values never reach the DOM. That is a fact about current behavior, not
-a prescription.
+Containers separate by fill and that drop shadow. The resting hairline ring is not part of
+the token. High contrast mode puts a 1.5px stroke back on `--shadow-win`, `--shadow-pop`,
+and the shared container selectors.
 
-Glass is a token, not a per-component choice: `--blur: 30px` (`globals.css:75`) with the
-`.glass` helper applying `blur(var(--blur)) saturate(180%)` (`globals.css:236-240`), and
-`--blur: 0px` under `.reduce-glass` (`globals.css:168`).
+Usage across `frontend/svelte/src/` stays structural: **13** `--shadow-win` references and
+**26** `--shadow-pop` references for windows, menus and modals. Depth is doing structural work
+(a window sits above a desktop), not decoration.
+
+Glass is a token, not a per-component choice: `--blur: 26px` in
+`frontend/svelte/src/styles.css:19` (light), `:68` and `:115` (both dark blocks), collapsing to
+`--blur: 0px` and `backdrop-filter: none !important` under `:root[data-reduce-glass="true"]`
+(`styles.css:466-501`).
 
 ## 5. The three dials
 
 Dial: ENERGY 1 / RHYTHM 2 / MOTION 2
 
-**ENERGY 1.** Color is neutral with one functional accent. The accent is deliberately held
-down: Mica tints the window surface with only 5% accent to keep `muted-foreground` at AA
-(`globals.css:500-505`), and the Windows contract states "Accent is functional, not
-decorative; use neutral surfaces for most content"
-(`frontend/slices/appshell/design/windows/design.md`). The Dashboard contract says the same
-in its own words: "Dense operational layout, neutral graphite surfaces"
-(`design/dashboard/design.md`). No gradients as brand, no glow.
+**ENERGY 1.** Colour is neutral with one functional accent. Accent is reserved for selection,
+focus, active controls and primary actions (`--accent: #1f6df0` light / `#0a84ff` dark at
+`styles.css:35`, `:84`), while high-contrast mode strengthens borders and secondary text under
+`:root[data-high-contrast="true"]` (`styles.css:503-546`). Dashboard remains a dense neutral
+graphite surface without decorative gradients or glow.
 
-**RHYTHM 2.** The shells visibly differ in their own rhythm tokens rather than sharing one
-scale. `frontend/slices/appshell/design/profiles.ts` assigns `density: "comfortable"` to
-ios and android, `"compact"` to macos and windows, `"dense"` to dashboard. Measured row
-heights follow: settings rows are `56px` android, `44px` windows, `42px` macos, `40px`
-dashboard (`globals.css:633`, `:649`, `:662`, `:677`). Dashboard declares an 8px rhythm,
-mobile shells use `24px` cards. Two shells, two rhythms, same feature code.
+**RHYTHM 2.** The five shells visibly differ in their own rhythm profiles rather than sharing
+one scale. `frontend/svelte/src/lib/shell/shell-design.ts:40-91` (`SHELL_DESIGN_PROFILES`)
+assigns `density: "comfortable"` to `ios` and `android`, `"compact"` to `macos` and
+`windows`, and `"dense"` to `dashboard`, paired with per-shell `settingsNavigation`
+(`macos-sidebar`, `windows-rail`, `ios-stack`, `android-list`, `dashboard-tabs`) and
+`filesVariant` (`finder`, `explorer`, `ios-files`, `android-files`, `dashboard`). Shared
+feature code, per-shell presentation.
 
-**MOTION 2.** The shell animates state transitions, not ambience. Tokens:
-`--shell-dur-fast: 150ms`, `--shell-dur: 250ms`, `--shell-dur-slow: 340ms` with
-`--shell-ease: cubic-bezier(0.2, 0.8, 0.2, 1)` (`globals.css:286-289`), tuned per shell
-(`230ms` windows, `300ms`/`400ms` android with real M3 spring `linear()` curves,
-`globals.css:498-539`). Window lifecycle has `winOpen`, `winClose`, `winMin`, geometry
-`transition` on `.win-geo` for maximize and snap only, and mobile app open uses a 10px
-translate rather than a scale (`globals.css:588-600`). All of it collapses to `1ms` under
-`prefers-reduced-motion: reduce` (`globals.css:570-584`). That is restrained functional
-motion, so 2 and not 3: nothing animates to show off.
-
-Note for consistency: each shell's own `design.md` declares `ENERGY 1 / RHYTHM 1 / MOTION 1`
-for that shell's chrome in isolation (for example `design/macos/design.md:27`,
-`design/ios/design.md:18`). The product-wide dials above are aggregate across five shells
-and are not a contradiction of those per-shell lines.
+**MOTION 2.** The shell animates state transitions. CSS handles window entry, dock bounce,
+toast entry, Control Center, sheets and backdrop fade. For a single floating window on
+macOS or Windows, `frontend/svelte/src/lib/shell/genie-motion.ts` moves a temporary
+browser snapshot into the measured Dock or taskbar slot in 530 ms. Restore reverses
+the path in 420 ms. Keep state changes synchronous and the remaining desktop interactive.
+Skip this effect for reduced motion (system or MSO), unsupported browsers, unavailable
+targets and bulk changes. The mobile and Dashboard shells keep their own navigation.
 
 ## 6. What this product is NOT
 
-- Not a marketing landing page. The root route serves the OS shell itself:
-  `app/[[...slug]]/page.tsx` renders `OsRoot`; the only other public pages are `app/login`
-  and `app/install` (setup and platform instructions). There is no hero, pricing grid or
-  feature-tour route. The product is a tool an operator uses on their own machine.
-- No invented metrics or vanity counters. Operational numbers must come from the host
-  (`lib/host/`), and the shell docs explicitly forbid fabricated readings: the iOS contract
-  calls out that "the unavailable-weather state avoids fabricated readings"
-  (`design/ios/design.md:18`).
+- Not a marketing landing page. The root and catch-all routes serve the OS shell directly:
+  `frontend/svelte/src/routes/+page.svelte` and
+  `frontend/svelte/src/routes/[...slug]/+page.svelte` render `WorkspaceRoot.svelte`, with
+  `export const ssr = false` in `routes/+layout.ts`. The only other server HTML surfaces are
+  OAuth consent (`app/oauth/authorize/route.ts`) and integration embeds (`app/integrations/`).
+  There is no hero, pricing grid or feature-tour route.
+- No invented metrics or vanity counters. Operational numbers come from the host
+  (`/api/v1/sys/*` backed by `lib/host/` or Rust native metrics). When running in offline demo
+  mode (`frontend/svelte/src/lib/demo/demo-adapter.ts`), `DemoBanner.svelte` explicitly labels
+  the workspace as offline synthetic data so demo figures are never mistaken for live host
+  telemetry.
 - No testimonial, logo-wall or pricing-tier sections. There is no billing surface and no
   third-party social proof in the shell; the value is a terminal, a file manager, a monitor
   and a browser over one VPS.
-- No gradient-as-brand. Backdrops are wallpapers (`globals.css:242-264`) and the Dashboard
-  deliberately stays "a pure gradient" so a photo does not fight data widgets
-  (`globals.css:246`); identity comes from chrome geometry, not from a color wash.
-- No second design system per feature. Cross-shell behavior is shared and only presentation
-  forks (`design/README.md`: "Feature code must not fork business logic by OS").
-- No decorative accent spread. Accent marks selection, focus, primary action and status,
-  per `windows/design.md` and the 5% Mica tint comment.
+- No gradient-as-brand. Backdrops are wallpapers
+  (`frontend/svelte/src/lib/shell/wallpaper-store.ts`) with OS-matched fallbacks, and Dashboard
+  renders no wallpaper photo so data panels stay readable; identity comes from chrome
+  geometry, not a colour wash.
+- No second design system per feature. Cross-shell behaviour is shared and only presentation
+  varies via `SHELL_DESIGN_PROFILES` (`docs/FRONTEND-CONTRACT.md`).
+- No decorative accent spread. Accent marks selection, focus, primary action and status.
 
 ## 7. Known gaps
 
 Honest list. None of these are fixed here; this file only records them.
 
-1. **Glass count exceeds R-10.** `backdrop-blur` appears in 34 source files (`.tsx`, `.ts`,
-   `.css`) of this repo, 40 occurrences; 37 files if markdown docs are counted too. R-10
-   caps glassmorphism at 1 to 2 simultaneous elements per screen. A per-screen review is
-   outstanding and not done. Most of these are transient or full-screen tiers (lock screen,
-   control center, launcher, context menus), which is plausibly fine, but "plausibly" is
-   not a review.
-2. **Serif is unused.** Every preset declares `font-serif`, the loader fetches it, and no
-   chrome or app surface consumes it. Either it becomes a real type role or the dead token
-   should be dropped. Owner decision, recorded as `UNSET` in section 3.
-3. **Preset elevation tokens are inert.** `shadow-*` values ship per preset in
-   `registry-data.json` but `apply.ts` never injects them, so `--shadow-win` and
-   `--shadow-pop` stay at their `globals.css` values under every preset. Current behavior
-   is consistent (one elevation language), but the registry data is misleading.
-4. **Palette count is picker-dependent.** The stock palette respects the 2 to 3 plus 1
-   accent cap. All 36 registry entries ship a full palette (29 reachable from the picker),
-   so restraint in any given screenshot depends on which preset is active, not on a gate.
-5. **Dashboard lacks a fixed rhythm source.** Its own contract asks for 8px rhythm, but the
-   spacing base in the registry is `0.25rem` for every preset and no dashboard-specific
-   spacing token exists. Rhythm is convention in component classes, not a token.
-6. **`--tracking-normal` is a single global.** Only `supabase` deviates (`0.025em`). The
-   scale is a multiplier set, so tracking cannot be tuned per role (heading vs micro-label)
-   without new tokens.
+1. **Two preset catalogues differ in count.** 36 registry entries in
+   `lib/appearance/presets/registry-data.json` against 29 picker entries in
+   `frontend/svelte/src/lib/settings/theme-preset-*.ts`. The live gallery is the 29-entry
+   Svelte list; extending `check-contrast.mjs` to scan the 29 Svelte preset modules in
+   addition to `frontend/svelte/src/styles.css` and `registry-data.json` remains follow-up.
+2. **Glass count exceeds R-10.** `backdrop-filter` appears in 27 files (161 occurrences,
+   including `-webkit-` vendor lines and explicit `backdrop-filter: none` resets) under
+   `frontend/svelte/src/`; 26 of those occurrences are in `os-chrome.css` alone. R-10 caps
+   glassmorphism at 1 to 2 simultaneous elements per screen. Most uses are transient or
+   mutually exclusive shell tiers (dock, menu bar, lock screen, Control Center, context
+   menus), and `:root[data-reduce-glass="true"]` disables all blur globally, but a
+   per-screen simultaneous audit is still outstanding.
+3. **Serif is unused.** The preset registry declares `font-serif`; no Svelte chrome or app
+   surface consumes it. Either it becomes a real type role or the dead token should be
+   dropped. Owner decision, recorded as `UNSET` in §3.
+4. **Preset elevation tokens are inert.** `shadow-*` values ship per preset in
+   `lib/appearance/presets/registry-data.json`, and `settings/theme-presets.ts` does not
+   inject them. `--shadow-win` and `--shadow-pop` stay at their stock values under every
+   preset. Current behaviour is consistent (one elevation language), but the registry data is
+   misleading.
+5. **Radius tokens are partly adopted.** `--ui-control-radius` and `--feature-panel-radius`
+   exist per shell in `shell/feature-surface.css`, but feature modules still hold 334 fixed
+   radii and 103 `px` font sizes (2026-12-21) that look the same in every shell. Both counts
+   are ratcheted in `feature.boundaries.json`. Integrations, Image Editor, Files and Settings
+   carry most of them.
+6. **Dashboard lacks a fixed rhythm token.** Its profile declares `density: "dense"`, but the
+   spacing base is `0.25rem` for every preset and no dashboard-specific spacing token exists.
+7. **Feature tokens live outside the global sheet.** `--feature-gap`,
+   `--feature-sidebar-width`, `--feature-type`, `--ui-control-radius` and
+   `--ui-control-padding` are declared per shell on `.win-frame` in
+   `shell/feature-surface.css` and read by more than 20 feature modules. `styles.css` itself
+   declares only `--ui-control-height: 2.5rem` (`styles.css:47`), which the window overrides
+   per shell. Most feature font sizes are still fixed `rem` values, so they do not follow
+   `--feature-type` between desktop and mobile shells.
 
-Enforced quality bar that is real and not aspirational: `scripts/check-contrast.mjs` fails
-the build on any WCAG AA (4.5:1) regression across 4 pairs (`text`, `muted text`,
-`primary button`, `destructive`) in all 36 presets x 2 modes plus `globals.css`, and it
-runs in `scripts/gates.sh:59` and `package.json` `check`. Current run: 36 presets x 2 modes
-scanned, 0 failures light, 0 failures dark.
+Enforced quality bar that is real and not aspirational: `node scripts/check-contrast.mjs`
+fails the build on any WCAG AA (4.5:1) regression across 4 pairs (`text`, `muted text`,
+`primary button`, `destructive`) in all 36 registry presets × 2 modes plus
+`frontend/svelte/src/styles.css` (light, system dark, and explicit `[data-theme="dark"]`),
+and it runs in `scripts/gates.sh` and the root `check` script. Current verified run: 36
+presets × 2 modes + `frontend/svelte/src/styles.css` scanned, 0 failures light, 0 failures
+dark.

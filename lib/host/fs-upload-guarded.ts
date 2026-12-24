@@ -5,6 +5,7 @@ import { HostError } from "./host-error";
 import { assertUploadTarget } from "./paths";
 import { resolveUploadDest } from "./fs-upload";
 import { openReadableHandle, pinDirectory } from "./fs-descriptors";
+import { writeReplacement } from "./fs-replace";
 
 export type UploadConflictPolicy = "error" | "rename" | "replace";
 export type GuardedUploadResult = {
@@ -75,8 +76,7 @@ async function createExclusive(full: string, data: Uint8Array): Promise<boolean>
 async function replaceAtomic(full: string, data: Uint8Array): Promise<void> {
   const tmp = `${full}.mso-upload-${process.pid}-${randomUUID()}.tmp`;
   try {
-    await fs.writeFile(tmp, data, { mode: 0o600, flag: "wx" });
-    await fs.chmod(tmp, 0o644);
+    await writeReplacement(tmp, full, data, 0o644);
     await fs.rename(tmp, full);
   } finally {
     await fs.rm(tmp, { force: true }).catch(() => undefined);
@@ -104,7 +104,7 @@ export async function uploadOneGuarded(input: {
     if (policy === "error") throw new HostError("destination already exists with different content; choose rename or guarded replace");
 
     if (policy === "rename") {
-      const alternate = renamed(filename, sha256), alternateFull = await parent.child(alternate), logicalAlternate = path.join(/* turbopackIgnore: true */ destReal, alternate);
+      const alternate = renamed(filename, sha256), alternateFull = await parent.child(alternate), logicalAlternate = path.join(destReal, alternate);
       await assertUploadTarget(logicalAlternate, destReal);
       const alternateHash = await existingHash(alternateFull);
       if (alternateHash === sha256) return { path: logicalAlternate, filename: alternate, status: "unchanged", sha256, previousSha256: alternateHash };

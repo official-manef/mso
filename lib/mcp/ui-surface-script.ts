@@ -90,10 +90,26 @@ async function displayMode(mode){
 function persistRoute(){
   try{if(window.openai&&typeof window.openai.setWidgetState==="function")window.openai.setWidgetState({modelContent:"MSO Page: "+current.route,privateContent:{route:current.route},imageIds:[]})}catch(_){}
 }
-async function rpcCall(name,args){const version=viewVersion;const result=await rpcRequest("tools/call",{name,arguments:args});if(version!==viewVersion){const error=new Error("View changed");error.name="AbortError";throw error}if(result?.isError||result?.error)throw new Error("MSO could not complete this action. Check the selected context and connection.");return result}
-function unbox(result){if(!result||typeof result!=="object")return result;if(result.structuredContent)return unbox(result.structuredContent);if(result.result)return unbox(result.result);return result}
+const MSO_V3_CALLS={render_mso_page:["mso_ui","render_page"],vps_status:["mso_system","vps_status"],project_get:["mso_project","get"],project_diff:["mso_project","diff"],agent_sessions_list:["mso_session","list"],session_artifacts:["mso_session","artifacts.list"],integration_setup_open:["mso_integration","setup_open"],integration_query:["mso_integration","query"],integration_manage:["mso_integration","manage"],integration_execute:["mso_integration","execute"],project_mcp_manage:["mso_mcp","inspect"]};
+function v3Call(name,args){const t=MSO_V3_CALLS[name];if(!t)return{name,arguments:args};const a={...(args||{})};if(name==="project_mcp_manage"&&typeof a.action==="string")return{name:t[0],arguments:a};if(name==="integration_manage"&&a.action!==undefined){a.manage_action=a.action}return{name:t[0],arguments:{...a,action:t[1]}}}
+async function rpcCall(name,args){const version=viewVersion;const result=await rpcRequest("tools/call",v3Call(name,args));if(version!==viewVersion){const error=new Error("View changed");error.name="AbortError";throw error}if(result?.isError||result?.error)throw new Error("MSO could not complete this action. Check the selected context and connection.");return result}
+function unbox(result,depth=0){
+  if(!result||typeof result!=="object"||depth>6)return result;
+  if(result.structuredContent)return unbox(result.structuredContent,depth+1);
+  if(result.ok===true&&"data" in result&&typeof result.action==="string")return unbox(result.data,depth+1);
+  if(result.result&&!(result.kind==="integrations"&&result.setup))return unbox(result.result,depth+1);
+  // Full-profile tools can return a JSON success envelope in a text block.
+  const block=depth===0&&Array.isArray(result.content)&&result.content.length===1&&result.content[0];
+  if(block?.type==="text"&&typeof block.text==="string"&&block.text.length<=131072){
+    try{
+      const value=JSON.parse(block.text);
+      if(value?.ok===true&&typeof value.action==="string"&&"data" in value)return unbox(value.data,depth+1);
+    }catch(_){}
+  }
+  return result;
+}
 function nav(route,extra={}){
-  if(!validRoute(route))return;
+  if(pageStopped||!validRoute(route))return;
   extra={...(current.project?{project:current.project}:{}),...extra};
   if(route!=="/integrations")integrationAccess=null;
   lastOutputKey="";current={route,kind:route==="/"?"home":"loading",title:"MSO",openPath:"/assistant/mcp",catalog:current.catalog,...extra};render();
@@ -147,7 +163,13 @@ function renderAssets(offset=0){
 }
 function renderBrowser(){const box=el("div","notice"),inner=el("div");inner.append(el("h3","","Remote Browser seam"),el("p","","Sites that deny iframe embedding stay isolated. MSO can continue them through Camoufox without exposing its VNC password or authenticated viewer URL to this widget."));const row=el("div","row");row.append(button("Open MSO Browser",()=>openMso(),"primary"));inner.append(row);box.append(inner);body.append(box);openPath("/browser")}
 function render(){viewVersion++;viewCleanup();viewCleanup=()=>{};clear(body);titleEl.textContent="MSO";routeEl.textContent=text(current.project||current.title,"Workspace");$("surface-nav").value=current.route;openPath(text(current.openPath,"/assistant/mcp"));persistRoute();if(current.kind==="home")renderHome();else if(current.kind==="integrations")renderIntegrations();else if(current.kind==="monitor")renderMonitor();else if(current.kind==="project")renderProject("project");else if(current.kind==="diff")renderProject("diff");else if(current.kind==="sessions")renderSessions();else if(current.kind==="assets")renderAssets();else if(current.kind==="app")renderApp();else if(current.kind==="browser")renderBrowser();else body.append(el("div","loading","Loading MSO Page…"))}
-function readOutput(){return acceptPageResult(window.openai&&window.openai.toolOutput)}
+function readOutput(){
+  if(pageStopped)return false;
+  const output=window.openai?.toolOutput;
+  // Host theme/size changes may repeat an earlier output while a nested tool is open.
+  if(current.setup&&hostConnected&&unbox(output)?.setup?.formId!==current.setup.formId)return false;
+  return acceptPageResult(output);
+}
 window.addEventListener("message",onHostMessage,{passive:true});
 window.addEventListener("openai:set_globals",()=>{applyHostGlobals();readOutput()},{passive:true});
 fsBtn.addEventListener("click",()=>displayMode("fullscreen"));pipBtn.addEventListener("click",()=>displayMode("pip"));homeBtn.addEventListener("click",()=>nav("/"));

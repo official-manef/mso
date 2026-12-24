@@ -12,25 +12,24 @@ on:
 permissions:
   contents: read
 
+# Only a pull request may cancel its predecessor. Every other run gets its own group: a shared one
+# let the nightly audit or the next merge cancel the only verification of a commit on main.
 concurrency:
-  group: ci-${{ github.workflow }}-${{ github.ref }}
+  group: ci-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
   cancel-in-progress: true
 
 jobs:
-  verify:
-    name: Verify
+  verify-unit:
+    name: Verify (unit & coverage)
     if: github.event_name != 'schedule'
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 25
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          # Full history: `bun run check` includes `gen-changelog --check`, which rebuilds the
-          # changelog from `git log`. The default fetch-depth of 1 hides all but the newest
-          # commit, so that gate sees a one-line history and fails every run — a false red
-          # that reads exactly like a stale file.
           fetch-depth: 0
+          persist-credentials: false
 
       - name: Setup bun
         uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
@@ -38,7 +37,41 @@ jobs:
           bun-version: 1.4.2
 
       - name: Setup Node
-        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+
+      - name: Install dependencies
+        run: bun install --frozen-lockfile
+
+      - name: Provision local Forge sandbox
+        run: bash scripts/provision-forge-sandbox.sh
+
+      - name: Tests and coverage
+        run: bun run coverage
+
+  verify-static:
+    name: Verify (static & build)
+    if: github.event_name != 'schedule'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # Full history: `bun run check` includes `gen-changelog --check`, which rebuilds the
+          # changelog from `git log`. The default fetch-depth of 1 hides all but the newest
+          # commit, so that gate sees a one-line history and fails every run.
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Setup bun
+        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
+        with:
+          bun-version: 1.4.2
+
+      - name: Setup Node
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 22
 
@@ -48,8 +81,9 @@ jobs:
       - name: Install isolated Svelte dependencies
         run: bun run svelte:install
 
-      - name: Check and build isolated Svelte entry
-        run: bun run svelte:check && bun run svelte:build && bun run svelte:audit:strict
+      # Production build below compiles Svelte once under the runtime lock.
+      - name: Check and audit isolated Svelte entry
+        run: bun run svelte:check && bun run svelte:audit:strict
 
       - name: Validate native dependency
         run: node -e "require('node-pty')"
@@ -57,17 +91,17 @@ jobs:
       - name: Validate installer syntax
         run: bash -n scripts/install.sh && bash -n scripts/install-core.sh
 
+      # The public bootstrap must install an annotated vX.Y.Z tag, never moving main.
+      - name: Check installer release pin
+        run: |
+          cargo test --quiet --locked --manifest-path rust-shell/Cargo.toml -p mso-release
+          cargo run --quiet --locked --manifest-path rust-shell/Cargo.toml -p mso-release -- check
+
       - name: Typecheck
         run: bun run typecheck
 
       - name: Lint
         run: bun run lint
-
-      - name: Provision local Forge sandbox
-        run: bash scripts/provision-forge-sandbox.sh
-
-      - name: Tests and coverage
-        run: bun run coverage
 
       - name: Repository checks
         run: bun run check
@@ -85,39 +119,111 @@ jobs:
           # Matches the isolated local build; never uses a maintainer hostname.
           NEXT_PUBLIC_MANAGED_APP_HOST_TEMPLATE: "{id}.mso.example.com"
 
-      - name: Bundle budget
+      - name: Check bundle budget
         run: bun run bundle:check
+        env:
+          MSO_BUNDLE_BUILD_IS_CURRENT: "1"
+
+  verify-browser:
+    name: Verify (browser & shells)
+    if: github.event_name != 'schedule'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Setup bun
+        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
+        with:
+          bun-version: 1.4.2
+
+      - name: Setup Node
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+
+      - name: Install dependencies
+        run: bun install --frozen-lockfile
+
+      - name: Install isolated Svelte dependencies
+        run: bun run svelte:install
+
+      - name: Build isolated Svelte entry
+        run: bun run svelte:build
+        env:
+          NEXT_PUBLIC_MANAGED_APP_HOST_TEMPLATE: "{id}.mso.example.com"
 
       - name: Install browser
         run: node_modules/.bin/playwright install --with-deps chromium
 
-      - name: Svelte migration browser journeys
+      - name: Svelte 5 browser journeys
         run: bun run svelte:e2e
 
-      - name: Required browser journeys
-        run: bun run e2e:release
+      # The OS shell matrix fails closed on Chromium. WebKit reports status "blocked"
+      # (a missing host library is not a shell regression) and the Rust host is absent
+      # on a plain runner, so both degrade to reported gaps rather than silent passes.
+      - name: Svelte OS shell matrix
+        run: bun run svelte:shells
 
-      - name: macOS chrome and accessibility journeys
-        run: node scripts/e2e/macos-figma.mjs
+  verify:
+    name: Verify
+    if: always() && github.event_name != 'schedule'
+    needs: [verify-unit, verify-static, verify-browser]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Confirm all Verify lanes succeeded
+        env:
+          UNIT_RESULT: ${{ needs.verify-unit.result }}
+          STATIC_RESULT: ${{ needs.verify-static.result }}
+          BROWSER_RESULT: ${{ needs.verify-browser.result }}
+        run: |
+          echo "verify-unit=$UNIT_RESULT verify-static=$STATIC_RESULT verify-browser=$BROWSER_RESULT"
+          test "$UNIT_RESULT" = "success"
+          test "$STATIC_RESULT" = "success"
+          test "$BROWSER_RESULT" = "success"
 
-      - name: iOS lock privacy and accessibility journeys
-        run: node scripts/e2e/ios-lock.mjs
+  native-host-scope:
+    name: Native host scope
+    if: github.event_name != 'schedule'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      run: ${{ steps.check.outputs.run }}
+    steps:
+      - name: Checkout
+        if: github.event_name == 'pull_request'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
 
-      - name: Deferred shell performance journeys
-        run: node scripts/e2e/bundle-performance.mjs
-
-      - name: Perceived performance gate
-        # Enforces a 2x TBT blowup against scripts/perf-baseline.json, and skips that
-        # comparison when the runner's 1-minute load average exceeds the budget ceiling —
-        # the baseline was measured on an idle host and TBT is wall-clock, so a busy
-        # runner says nothing about the commit (the reason is printed, never silent).
-        # Byte limits are a separate, deterministic check: scripts/check-bundle.mjs.
-        # Without --base, perf-probe starts its own synthetic releaseFixture().
-        run: node scripts/check-perf.mjs
+      - name: Decide whether native host matrix applies
+        id: check
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.sha }}
+        run: |
+          if [ "$EVENT_NAME" != "pull_request" ]; then
+            echo "run=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          # Assign first: inside a pipeline a failed diff would read as "nothing changed".
+          changed="$(git diff --name-only "$BASE_SHA...$HEAD_SHA")"
+          if grep -Eq '^(rust-shell/|bin/mso-host\.mjs|package\.json$|bun\.lock$|patches/|scripts/server\.mjs|scripts/lib/ts-alias-loader\.mjs|scripts/install-native\.mjs|scripts/native-host-smoke\.mjs|scripts/audit-native-tool\.mjs|\.github/workflows/ci\.yml)' <<<"$changed"; then
+            echo "run=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "run=false" >> "$GITHUB_OUTPUT"
+          fi
 
   native-host:
     name: Native host (${{ matrix.os }})
-    if: github.event_name != 'schedule'
+    needs: [native-host-scope]
+    if: github.event_name != 'schedule' && needs.native-host-scope.outputs.run == 'true'
     runs-on: ${{ matrix.os }}
     timeout-minutes: 35
     strategy:
@@ -127,6 +233,8 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
       - name: Setup bun
         uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
@@ -134,7 +242,7 @@ jobs:
           bun-version: 1.4.2
 
       - name: Setup Node
-        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 22
 
@@ -151,10 +259,12 @@ jobs:
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6
         with:
           bun-version: 1.4.2
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
         with:
           node-version: 22
       - run: bun install --frozen-lockfile

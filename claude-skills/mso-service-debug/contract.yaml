@@ -11,13 +11,16 @@ context:
   actor: operator
 lifecycle:
   discover:
-    - apps_list
-    - apps_logs
+    - mso_apps.list
+    - mso_apps.logs
   validate:
     - runtime-evidence
   verify:
-    - apps_status
+    - mso_apps.list
     - health
+    - rust-active-image
+    - rust-native-health
+    - mcp-read
 state:
   source_of_truth: live
   refresh: before-write

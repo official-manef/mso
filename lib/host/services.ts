@@ -1,4 +1,3 @@
-import "server-only";
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 import type {
@@ -7,8 +6,9 @@ import type {
   ServiceLogs,
   ServiceScope,
   SystemService,
-} from "@/lib/os-api/types";
+} from "@/lib/contracts/os-api";
 import { userBusEnv } from "@/lib/managed-apps/user-bus";
+import { redactText } from "@/lib/security/redact-text";
 import { errorMessage } from "./error-message";
 import { childEnv } from "./child-env";
 import { HostError } from "./host-error";
@@ -181,18 +181,27 @@ export async function servicePower(scope: ServiceScope, unit: string, action: Se
 export async function serviceLogs(scope: ServiceScope, unit: string, limit = 120): Promise<ServiceLogs> {
   assertScope(scope);
   assertUnit(unit);
+  const allow = serviceControlAllowlist();
+  if (!allow.units.has(`${scope}:${unit}`)) {
+    throw new HostError("service logs are restricted to units allowlisted in OS_SERVICE_CONTROL_UNITS");
+  }
   const lines = Math.min(Math.max(Math.floor(limit) || 120, 1), MAX_LOG_LINES);
   const args = ["--no-pager", "--output=short-iso", `--lines=${lines}`, scope === "user" ? `--user-unit=${unit}` : `--unit=${unit}`];
   try {
     const { stdout } = await run(journalctlBin(), args, scope, 15_000);
-    return { unit, scope, entries: stdout.split("\n").filter(Boolean).slice(-lines), available: true };
+    const entries = stdout
+      .split("\n")
+      .filter(Boolean)
+      .slice(-lines)
+      .map((line) => redactText(line));
+    return { unit, scope, entries, available: true };
   } catch (error) {
     return {
       unit,
       scope,
       entries: [],
       available: false,
-      diagnostic: errorMessage(error),
+      diagnostic: redactText(errorMessage(error)),
     };
   }
 }

@@ -1,9 +1,7 @@
 import { promises as fs } from "fs";
 import os from "os";
 import path from "path";
-import { afterAll, beforeEach, describe, expect, it, vi } from "vitest";
-
-vi.mock("server-only", () => ({}));
+import { afterAll, beforeEach, describe, expect, it } from "vitest";
 
 const dir = await fs.mkdtemp(path.join(os.tmpdir(), "mso-workflow-bootstrap-"));
 const project = path.join(dir, "mso");

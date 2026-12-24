@@ -53,17 +53,19 @@ describe("installer documentation contract", () => {
     expect(detect).toBeLessThan(checkout);
     expect(core).toContain('info "found existing service → updating $DIR"');
     expect(core).toContain('if [ ! -f .env.local ]; then');
+    expect(core).toContain('NODE_ENV=production');
+    expect(core).toContain('Environment=NODE_ENV=production');
     expect(core).toContain('OS_LOGIN_PASSWORD=$GEN_PW');
     expect(core).toContain('OS_SESSION_SECRET=$SECRET');
-    expect(core).toContain('OS_MCP_ENABLED=1');
-    expect(core).toContain('OS_MCP_MAX_SCOPE=exec');
+    expect(core).toContain('OS_MCP_ENABLED=0');
+    expect(core).toContain('OS_MCP_MAX_SCOPE=read');
     expect(core).toContain('chmod 600 .env.local');
     expect(core).toContain('.env.local exists — left untouched (existing secrets preserved)');
   });
 
   it("documents the safe fresh-install MCP and stable-origin defaults", () => {
-    expect(INSTALL).toContain("OS_MCP_ENABLED=1");
-    expect(INSTALL).toContain("OS_MCP_MAX_SCOPE=exec");
+    expect(INSTALL).toContain("OS_MCP_ENABLED=0");
+    expect(INSTALL).toContain("OS_MCP_MAX_SCOPE=read");
     expect(INSTALL).toContain("mso gateway domain set https://mso.example.com");
     expect(INSTALL).toContain("http://127.0.0.1:4005");
     expect(INSTALL).toContain("cfargotunnel.com");
@@ -72,7 +74,10 @@ describe("installer documentation contract", () => {
   });
 
   it("prints modern update surfaces plus a legacy fallback after installation", () => {
-    expect(core).toContain("Update:    mso update");
+    expect(core).toContain("Update:    $UPDATE_HINT");
+    expect(core).toContain('UPDATE_HINT="mso update ');
+    expect(core).toContain('UPDATE_HINT="re-run the one-line installer');
+    expect(INSTALL).toContain("software updates require the checkout to be on main");
     expect(core).toContain("Settings → Update MSO");
     expect(core).toContain("Legacy:    re-run the official one-line installer");
     expect(core).toContain('ok "mso updated at $DIR"');

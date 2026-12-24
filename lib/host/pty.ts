@@ -18,6 +18,7 @@ import { createHash, randomBytes } from "crypto";
 import { HostError } from "./host-error";
 import { resolveCwd } from "./exec";
 import { childEnv } from "./child-env";
+import { runningUnderBun, spawnNodeHostPty } from "./pty-node-host";
 
 const MAX_SESSIONS = 8; // concurrent live shells
 const BUFFER_CAP = 256 * 1024; // chars of replay buffer per session
@@ -113,12 +114,13 @@ export async function openPty(opts: {
   cwd?: string;
   owner: string;
 }): Promise<{ id: string; cwd: string }> {
+  const cwd = await resolveCwd(opts.cwd); // write-root bounded; explicit invalid paths fail
+  // No await from the count to sessions.set below, or parallel opens all pass the cap.
   let live = 0;
   for (const s of sessions.values()) if (!s.dead) live++;
   if (live >= MAX_SESSIONS && !reclaimDetachedSlot())
     throw new HostError(`Too many terminal sessions (max ${MAX_SESSIONS}) — close one first`);
 
-  const cwd = await resolveCwd(opts.cwd); // write-root bounded; explicit invalid paths fail
   const isWindows = process.platform === "win32";
   const shell = isWindows
     ? process.env.POWERSHELL_EXE || "powershell.exe"
@@ -127,13 +129,10 @@ export async function openPty(opts: {
   env.TERM = "xterm-256color";
   env.COLORTERM = "truecolor";
 
-  const pty = spawn(shell, isWindows ? ["-NoLogo"] : ["-l"], {
-    name: "xterm-256color",
-    cols: clampDim(opts.cols),
-    rows: clampDim(opts.rows),
-    cwd,
-    env,
-  });
+  // Bun SIGHUPs node-pty before the shell prints a prompt (Closed 0). Node owns it.
+  const args = isWindows ? ["-NoLogo"] : ["-l"];
+  const fork = { name: "xterm-256color", cols: clampDim(opts.cols), rows: clampDim(opts.rows), cwd, env };
+  const pty = runningUnderBun() ? spawnNodeHostPty(shell, args, fork) : spawn(shell, args, fork);
   const s: Session = {
     id: randomBytes(16).toString("hex"),
     ownerHash: ownerHash(opts.owner),

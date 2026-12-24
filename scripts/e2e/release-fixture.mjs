@@ -1,3 +1,4 @@
+import { expect as playwrightExpect } from "@playwright/test";
 import { seedSessionMonitor } from "./session-fixture.mjs";
 import { mkdir, mkdtemp, writeFile, rm, readFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -6,8 +7,19 @@ import { createServer } from "node:http";
 import { createHash, randomUUID, randomBytes } from "node:crypto";
 import { spawn } from "node:child_process";
 
+// Shared assertion timeout for release E2E journeys so host load never flakes Playwright's 5s default.
+export const releaseExpect = playwrightExpect.configure({ timeout: 15_000 });
+
 export async function releaseFixture({ live = false, surfaceApps = [], publicOrigin, onLog } = {}) {
   const dir = await mkdtemp(path.join(tmpdir(), "mso-release-e2e-"));
+  const stubBin = path.join(dir, "stub-bin");
+  const fakeHome = path.join(dir, "home");
+  await mkdir(stubBin, { recursive: true });
+  await mkdir(fakeHome, { recursive: true });
+  // A `systemctl` that answers nothing exists, so managed-app detection reads "not installed"
+  // instead of the operator's own units. runProgram() treats a non-zero exit as "ask the next
+  // scope", so exit 1 makes both the --user and the system scope answer "missing".
+  await writeFile(path.join(stubBin, "systemctl"), "#!/bin/sh\nexit 1\n", { mode: 0o700 });
   let providerStatus = 200;
   const provider = createServer((req, res) => {
     res.writeHead(req.url === "/api/check_admin_key" ? providerStatus : 404, { "content-type": "application/json" });
@@ -53,12 +65,15 @@ export async function releaseFixture({ live = false, surfaceApps = [], publicOri
   for (const [, key] of example.matchAll(/\b((?:OS|MSO)_[A-Z_]*(?:STORE|PATH|DIR|LOG))=/g)) env[key] = path.join(dir, key.toLowerCase());
   Object.assign(env, {
     MSO_SURFACE_APPS_FILE: surfaceRegistry,
-    // Managed-app discovery shells out to `docker ps` and systemctl against the REAL
-    // host. A CI runner has neither, so a bare runner saw "nothing installed" while a
-    // workstation saw its own containers — this journey then took the managed branch
-    // instead of the connect form and failed a gate the product had not broken. Point
-    // Docker at a socket that cannot exist so every runner agrees on "no host apps".
+    // Hermetic managed-app isolation: disable host Docker, systemd, loopback port, and
+    // $HOME state-dir probes so release E2E gets identical verdicts on workstations and CI.
+    MSO_MANAGED_APPS_ISOLATE: "1",
     DOCKER_HOST: `unix://${path.join(dir, "no-docker.sock")}`,
+    // HOME decides os.homedir(), which managed-app discovery lstat's for ~/.hermes, ~/.t3 and
+    // friends; PATH decides which systemctl it finds. Both are pinned to the fixture so a
+    // workstation with real apps installed gives the same verdict as a bare CI runner.
+    HOME: fakeHome,
+    PATH: `${stubBin}${path.delimiter}${process.env.PATH ?? ""}`,
     OS_DEVICE_STORE: deviceFile, OS_INFRA_STORE: path.join(dir, "infra.json"),
     OS_CONFIG_STORE: path.join(dir, "config.json"), OS_PREFS_PATH: path.join(dir, "prefs.json"),
     OS_AUDIT_LOG: path.join(dir, "audit.jsonl"), OS_LOGIN_PASSWORD: password,
@@ -79,7 +94,7 @@ export async function releaseFixture({ live = false, surfaceApps = [], publicOri
   await new Promise(resolve => reservation.close(resolve));
   const base = `http://localhost:${port}`;
   env.OS_PUBLIC_ORIGIN = publicOrigin ?? base;
-  const server = spawn(process.execPath, ["scripts/server.mjs", "--hostname", "127.0.0.1", "--port", String(port)], { env, stdio: ["ignore", "pipe", "pipe"] });
+  const server = spawn("bun", ["scripts/server.mjs", "--hostname", "127.0.0.1", "--port", String(port)], { env, stdio: ["ignore", "pipe", "pipe"] });
   let logs = "";
   const capture = chunk => { logs = (logs + chunk.toString()).slice(-8000); };
   server.stdout.on("data", capture); server.stderr.on("data", capture);

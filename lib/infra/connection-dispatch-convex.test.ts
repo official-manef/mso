@@ -1,9 +1,8 @@
-import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { CONVEX_PROVISION_OPERATIONS } from "./types";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { promises as fs } from "node:fs";
 import os from "node:os";
 import path from "node:path";
-
-vi.mock("server-only", () => ({}));
 
 /**
  * Issue #152, acceptance criterion 5: on the self-hosted kind NO operation may
@@ -16,7 +15,7 @@ let execute: typeof import("./connection-dispatch").executeIntegrationAction;
 
 const CLOUD_PAT = "pat_synthetic_cloud_dispatch_1234567";
 const ADMIN_KEY = "synthetic_self_hosted_admin_dispatch_1234";
-const operations = ["convex.customDomains.list", "convex.customDomain.ensure", "convex.canonical.get", "convex.canonical.set", "convex.env.presence", "convex.project.deploy", "convex.snapshot.import"];
+const operations = [...CONVEX_PROVISION_OPERATIONS, "convex.customDomains.list", "convex.customDomain.ensure", "convex.canonical.get", "convex.canonical.set", "convex.env.presence", "convex.project.deploy", "convex.snapshot.import"];
 
 async function seed(user: string, connection: string, method: string, values: Record<string, string>) {
   const { integrationManage } = await import("./connection-manage");
@@ -29,6 +28,14 @@ async function seed(user: string, connection: string, method: string, values: Re
   await service.saveConnectionValues("convex", { user, connection }, values, snapshot.connection, true);
 }
 
+// Exercise the real dispatch and provider code without sending fixture credentials off-host.
+const cloudRequest = vi.fn(async (_input: RequestInfo | URL) => new Response(null, { status: 401 }));
+beforeEach(() => {
+  cloudRequest.mockClear();
+  vi.stubGlobal("fetch", cloudRequest);
+});
+afterEach(() => { vi.unstubAllGlobals(); });
+
 beforeAll(async () => {
   root = await fs.mkdtemp(path.join(os.tmpdir(), "mso-convex-dispatch-"));
   process.env.OS_INFRA_STORE = path.join(root, "infra.json");
@@ -37,6 +44,12 @@ beforeAll(async () => {
   await seed("cloud", "admin", "personal", { personalToken: CLOUD_PAT });
   await seed("cloud", "prod", "deployment", { deployKey: "prod:happy-otter-123|synthetic_cloud_dispatch_key_123", deploymentName: "happy-otter-123" });
   await seed("self", "self", "admin", { apiUrl: "https://api.internal.example", adminKey: ADMIN_KEY });
+  // A row written before the collapse, still stored under the retired provider key.
+  const { mutateIntegrationState } = await import("./connection-storage");
+  await mutateIntegrationState((state) => {
+    const row = { ...state.users.cloud.connections.convex.admin, id: "old", uid: "legacy-uid", provider: "convex-cloud", values: { personalToken: CLOUD_PAT } };
+    state.users.cloud.connections["convex-cloud"] = { old: row };
+  });
   execute = (await import("./connection-dispatch")).executeIntegrationAction;
 });
 
@@ -82,8 +95,7 @@ describe("self-hosted Convex operations never silently 404", () => {
   });
 
   it("does not refuse the same operations for the cloud kind by kind-gating", async () => {
-    // Cloud is expected to reach the real runner (which fails on the fake
-    // deployment), never the kind gate.
+    // The cloud runner can reject invalid inputs or credentials, but never the deployment kind.
     for (const operation of operations) {
       const outcome = await attempt("cloud", "admin", operation);
       expect(outcome.ran || outcome.code !== "convex_operation_unsupported_for_kind").toBe(true);
@@ -92,8 +104,17 @@ describe("self-hosted Convex operations never silently 404", () => {
 
   it("keeps the alias id working for dispatch", async () => {
     const outcome = await attempt("cloud", "admin", "convex.customDomains.list");
-    // The only thing that matters here: the retired provider id is not rejected
-    // as an unknown/mismatched provider.
-    expect(outcome.ran || (outcome.code !== "provider_operation_mismatch")).toBe(true);
+    expect(outcome).toMatchObject({ ran: false, code: "convex_cloud_http_401" });
+    expect(cloudRequest).toHaveBeenCalledTimes(1);
+    expect(String(cloudRequest.mock.calls[0][0])).toBe("https://api.convex.dev/v1/deployments/happy-otter-123/custom_domains");
+  });
+
+  it("still runs operations and snapshots for a row stored under the retired key", async () => {
+    const run = (operation: string, input: Record<string, unknown>) => execute({ user: "cloud", provider: "convex-cloud", connection: "old", operation, confirm: true, arguments: input });
+    await expect(run("convex.canonical.get", args["convex.canonical.get"])).rejects.not.toMatchObject({ code: "connection_not_found" });
+    expect(cloudRequest).toHaveBeenCalled();
+    cloudRequest.mockClear();
+    await expect(run("convex.snapshot.export", { deploymentName: "happy-otter-123" })).rejects.not.toMatchObject({ code: "connection_not_found" });
+    expect(cloudRequest).toHaveBeenCalled();
   });
 });

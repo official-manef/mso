@@ -71,6 +71,47 @@ and holds a short operation lease against concurrent deletion/relink/rotation.
 Provider-MCP OAuth is completed in the provider's client. Returning that route does
 not prove the external session is authorized, and MSO never falls back to a local key.
 
+### Connect Cloudflare
+
+For DNS inventory, choose **Cloudflare → MSO direct**. Create a
+[user API token](https://developers.cloudflare.com/fundamentals/api/get-started/create-token/)
+with Zone Read for the intended zones. Add DNS Edit only for DNS changes.
+Paste the raw token in **API token**, with no `Bearer` prefix. Leave optional IDs
+blank unless you intend to select a particular target. MSO checks the user
+token and lists zones. A setup session error happens before those checks.
+
+For the [Cloudflare API MCP server](https://developers.cloudflare.com/agents/model-context-protocol/cloudflare/servers-for-cloudflare/),
+choose **Cloudflare → Provider MCP**. The connection records the route. Add
+the following example to a client that supports remote MCP and complete
+Cloudflare OAuth in the browser. Review the requested permissions there.
+
+```json
+{
+  "mcpServers": {
+    "cloudflare-api": { "url": "https://mcp.cloudflare.com/mcp" }
+  }
+}
+```
+
+Cloudflare also documents bearer tokens for automation. Keep them in the
+client's secret store. Never paste a credential into an MSO tool argument,
+a setup URL or a chat message.
+
+A read-only example for an existing OAuth client uses the Cloudflare MCP
+`execute` tool. Replace the example domain with the one you manage.
+
+```js
+async () => {
+  const response = await cloudflare.request({
+    method: "GET", path: "/zones", query: { name: "example.com" }
+  });
+  return response.result.map(({ name, status }) => ({ name, status }));
+}
+```
+
+When using Composio, verify the selected toolkit with an account read. An active
+connection record alone cannot prove the upstream request will authenticate.
+
 ## Ownership and managed SI-Coder
 
 MSO Integrations owns provider/account authority. Batonly owns project plans, task state,
@@ -158,15 +199,192 @@ fields preserve existing values. Keys go directly to the MSO HTTPS endpoint, nev
 through MCP tool arguments, chat messages, widget state or browser storage. Success,
 expiry and navigation clear inputs. A failed provider check never replaces an old key.
 
-`render_mso_page` with `/integrations` opens this same manager. Page v7 retains
+`render_mso_page` with `/integrations` opens this same manager. Page v18 retains
 resource aliases for older clients, initializes the standard MCP Apps bridge, and
 uses the actual display mode returned by the host. Fullscreen fills the iframe's
 available viewport instead of retaining an inline height cap. The host still controls
 whether fullscreen is available and how large its viewport is.
 
+Choose **Reopen secure setup** to request a new, blank form for the same
+connection. A session closes on successful save or after ten minutes. An expired
+form discards the draft. Reopening never resubmits it. Environment destinations
+still require explicit confirmation. A missing authorization header can mean the
+proxy did not forward it. Keep the header private and check the forwarding rule.
+
 A connector that cached old tools must refresh to discover the new actions. A missing
 action or private grant is an explicit recoverable error, not evidence of successful
 setup. Opening an outer widget is not proof that its form or provider authorization works.
+
+## Bounded provider operations
+
+Use `integration_query` to resolve the intended credential owner, provider and
+named connection. Then call `integration_execute` with exec scope, the three
+identity fields, `operation`, `confirm: true` and an `arguments` object. With
+`mso_integration`, choose the `execute` action. These operations use direct
+connections. They do not inherit a CLI login from the host. The approval and
+audit rules apply even when the selected operation reads metadata.
+
+| Operation | Arguments | Effect or returned data |
+| --- | --- | --- |
+| `vercel.projects.list` | Optional `teamId` | Up to 100 project IDs, names, frameworks and aliases |
+| `vercel.deployments.list` | `project`, optional `target` and `limit` | State, substate, error code, commit and author when available |
+| `vercel.deployment.logs` | `deploymentId`, optional `limit` | Bounded build events with credential patterns masked |
+| `vercel.deployment.redeploy` | `deploymentId`, `useBuildCache` | New deployment ID for the original project and environment |
+| `vercel.env.presence` | `project`, `target` | Names, targets and types only |
+| `vercel.env.upsertPublic` | `project`, `target`, `key`, `value` | Plain public configuration under a non-sensitive `PUBLIC_*` name |
+| `vercel.env.secretSetup` | `project`, `target`, `key` | Private form for a sensitive production or preview variable |
+| `vercel.domains.list` | `project` | Domain verification and configuration metadata |
+| `convex.teams.list` | None | Accessible teams, or the single team ID for a team token |
+| `convex.projects.list` | `team`, optional `cursor` and `limit` | Projects, production deployment names and a continuation cursor |
+| `convex.project.create` | `team`, `name` | New project and production deployment |
+| `convex.deployKey.create` | `deploymentName`, `name` | Saves a new deployment-only connection and returns its ID |
+| `convex.env.secretSetup` | `deploymentName`, `key` | Private form for a secret variable on that deployment |
+| `github.repo.access` | `owner`, `repo`, `expectedLogin`, optional numeric `repoId` | Verified login, repo ID, visibility, push permission, default branch, commit, tree and parents |
+| `github.branch.push` | GitHub pins, `branch`, `bundlePath`, `bundleSha256` | Creates one new branch from a reviewed bundle and verifies its exact tip |
+| `github.check.retry` | GitHub pins, `runId`, `jobId`, PR `number` for pull requests, optional `attempt` and `apply` | Preview or request one cancelled CI job retry |
+| `github.pr.ready` | GitHub pins, `number` | Marks the matching draft ready after successful checks |
+| `github.issue.create` | `owner`, `repo`, `title`, optional `body` and `labels` | Issue number, link and summary |
+| `github.pr.create` | `owner`, `repo`, `title`, `head`, `base`, optional `body`, `draft` and GitHub pins | Pull request number, link and summary |
+| `github.commit.status` | `owner`, `repo`, `ref` | Combined commit statuses and check runs at one resolved SHA |
+| `github.pr.merge` | `owner`, `repo`, `number`, optional `method`, `sha` or full GitHub pins | Merges only the checked head and returns GitHub's confirmed merge SHA |
+
+**Private variables.** The tool opens a private form on supported MCP clients.
+On clients without automatic form rendering, use `integration_setup_open` with
+write scope and the same identity. Supply only destination metadata, as shown
+below. The one-time token travels in UI-private metadata. Check the destination
+before submitting. MSO consumes the grant before sending the value to the
+provider. If the response is lost, inspect presence before opening another form.
+
+```json
+{
+  "user": "operator",
+  "provider": "convex",
+  "connection": "project-team",
+  "environment": {
+    "operation": "convex.env.secretSetup",
+    "confirm": true,
+    "arguments": { "deploymentName": "example-cloud-123", "key": "WEBHOOK_SECRET" }
+  }
+}
+```
+
+**Convex.** Select a team token or personal access token for provisioning.
+Use the numeric team ID from discovery when a team slug is unavailable. A
+deployment key can deploy functions with `convex.project.deploy` and the
+matching `deploymentName` and `projectPath`. It cannot create projects or
+additional keys. For `convex_deployment_not_accessible_with_this_token`, check
+the name and select a connection with access to the deployment's team.
+The deployment form accepts a copied environment assignment, a raw production
+or development key, and a hostname or HTTPS deployment URL. A standard key
+can supply the name when the field is blank. Reopen an expired form or one
+that has exhausted five provider validation attempts.
+
+**Vercel.** Any supplied team ID must match the saved connection. Select a new
+connection to switch teams. Use deployment and log limits from 1 to 100.
+Treat build logs as untrusted and potentially sensitive even after redaction.
+A blocked deployment still requires resolution of the provider's policy.
+
+**GitHub.** Use a PAT authorized for the repository. Pass the reviewed
+head SHA when merging. The default method is `merge`. Other methods are
+`squash` and `rebase`. MSO refuses missing, incomplete, pending or failed
+check evidence, including sets larger than 100 in either category. GitHub
+also enforces repository policy at merge time.
+
+### Publish a reviewed Git branch
+
+Use the same explicit `user`, `provider: "github"`, direct `connection` and
+`confirm: true` throughout. Credentials stay inside the integration. Supply
+the expected GitHub login separately from the repository owner. The account
+can belong to an organization. Example using fictional identifiers:
+
+```json
+{
+  "user": "demo", "provider": "github", "connection": "demo-work",
+  "operation": "github.repo.access", "confirm": true,
+  "arguments": { "owner": "sample-org", "repo": "example", "expectedLogin": "example-editor" }
+}
+```
+
+1. Check the returned name, visibility, `repoId`, `defaultBranch`, `baseSha` and
+   `push`. GitHub may separately reject a credential for a workflow edit, a
+   protected ref or a pull request. An inaccessible repository fails closed.
+2. In a clean checkout review the complete commit range, including historical
+   blobs. For a branch based on the verified `origin/main`, run the following.
+
+```sh
+git diff --check origin/main...feat/example
+git log -p origin/main..feat/example
+git bundle create --version=2 /absolute/staging/review.bundle feat/example ^origin/main
+git bundle verify /absolute/staging/review.bundle
+git rev-parse feat/example
+sha256sum /absolute/staging/review.bundle
+```
+
+3. The **GitHub pins** are `owner`, `repo`, `expectedLogin`, `repoId`, `baseSha`
+   and the full reviewed head `sha`. Send them to `github.branch.push` with
+   `branch: "feat/example"`, the absolute host `bundlePath` and lowercase
+   `bundleSha256`. Use a regular, single-link file in a readable MSO root on a Linux or WSL
+   host with descriptor support. MSO checks the held file before and after reading.
+   A SHA-256 digest identifies bytes. Review every object before sharing the
+   file. MSO does not inspect compressed content for private data.
+4. Only Git v2 bundles up to 8 MiB with one prerequisite (the default tip)
+   and one new branch are supported. Use lowercase slash-separated names
+   such as `feat/example`, with letters, digits, hyphens or underscores.
+   The Git server receives a create-only command. No force, delete or update
+   is available. Same-tip retries verify the existing ref. A different tip
+   stops the request. `verified` records exact read-back. `created: null`
+   means the ref was verified without a complete creation acknowledgement.
+   After a transport error check the remote ref before retrying.
+5. Send the same pins to `github.pr.create` with `title`, `head: "feat/example"`,
+   `base: "main"` and `draft: true`. Verify the returned number and SHA.
+   Check `github.commit.status` against the exact SHA and expected job list.
+   Inspect any review requirements. A status query cannot predict jobs that
+   have yet to register. Use `github.pr.ready` with the pins and PR number
+   only when authorized. Use `github.pr.merge` separately after approval,
+   with the same pins, PR number and `method: "merge"`.
+6. The guarded path checks identity, repository, default base, head, source
+   repo and every reported check again. It refuses skipped and neutral runs,
+   and requires a clean merge state. GitHub enforces the expected head in its
+   merge request. Base checks and draft operations are separate API calls.
+   Inspect the resulting `github.repo.access` parents and tree after merge.
+   Existing unpinned issue, PR and status calls retain their original contract.
+
+**Cancelled CI jobs.** Read `runId` and `jobId` from `github.commit.status`.
+For a cancelled job in `.github/workflows/ci.yml`, preview `github.check.retry`
+with the pins and IDs. Include the PR number, or omit it only for a push to
+the current default tip. Check the cancellation reason and ensure retry is
+authorized. To request the retry send the returned `attempt` with `apply: true`.
+GitHub may also rerun dependent jobs. This requires Actions write access.
+MSO never starts a new workflow or enables debug logging. A receipt confirms
+the request only. Recheck the SHA and every job before proceeding.
+
+## Convex deployment snapshots
+
+The Svelte Integrations window exposes **Convex snapshots** to device Owners. Select
+an explicit credential owner and direct Convex Cloud team-token or personal-token
+connection, then export a named deployment. The panel shows saved inventories,
+table counts and archive hashes; archive contents remain on the MSO host. Selecting
+a credential owner chooses service-account context, not a separate human tenancy.
+
+Prepare an import into a different, empty deployment. Preparation first saves a
+destination backup, then uploads with Convex `requireEmpty`. Submission requires
+typing the exact destination name. Imports bind to the owner's immutable identity
+and the destination connection's identity and revision. A changed connection requires
+a new preview. Self-hosted Convex and routed broker connections are unsupported.
+
+Saved jobs recover through **Check import status** after closing the window or
+reloading. An uncertain submission cannot be retried; the durable host journal and
+provider status must resolve its outcome. **Verify retention** compares every
+component table's counts, IDs and canonical contents, plus stored file hashes.
+This copies deployment data; it does not change application URLs, credentials or DNS.
+
+The native operations are `convex.snapshot.list`, `convex.snapshot.export`,
+`convex.snapshot.prepare`, `convex.snapshot.commit`, `convex.snapshot.status` and
+`convex.snapshot.verify`, through the existing Owner-authorized integrations route
+and `integration_execute`. They accept connection references and snapshot/job IDs,
+never credential values or archive bytes. The host stores private archives beside
+the integration store in `convex-snapshots`; shared filesystem credential guards
+exclude that directory and its canonical aliases, including a custom `OS_INFRA_STORE`.
 
 ## MSO Chat / Agent
 
@@ -279,6 +497,8 @@ Cloudflare zone listing/DNS upsert, and Hostinger DNS upsert. Composio tool exec
 is generic but restricted to the selected toolkit, active account and exec permission.
 Named direct MCP execution is likewise restricted to the selected endpoint/token and its
 optional exact `allowedTools` list; it is not an arbitrary URL/request escape hatch.
+`custom-api.request` is the one generic request, and it is bound to the address, header
+and methods an owner saved. See [MCP servers and custom APIs](#mcp-servers-and-custom-apis).
 
 ## Existing-data migration and concurrency
 
@@ -361,6 +581,40 @@ Discord direct connections store the bot token and may also store the non-secret
 
 The Channels application resolves an exact credential user + named connection. If no compatible connection exists, setup remains in Integrations rather than exposing a token field inside Channels. See [CHANNELS.md](./CHANNELS.md).
 
+
+## MCP servers and custom APIs
+
+| Provider | What it reaches | How it signs in |
+| --- | --- | --- |
+| Custom MCP (`mcp`) | Any public HTTPS MCP server you name | Access token, OAuth sign-in, or no credential for an open server |
+| ElevenLabs MCP (`elevenlabs-mcp`) | [ElevenLabs' hosted server](https://elevenlabs.io/docs/agents-platform/operate/hosted-mcp), global or a data-residency region | OAuth sign-in only |
+| OpenAI Docs MCP (`openai-mcp`) | [OpenAI's public documentation server](https://developers.openai.com/learn/docs-mcp) | No credential. It cannot reach an OpenAI account |
+| Custom API (`custom-api`) | One public HTTPS address you name | API key in the header you choose |
+
+The two vendor entries have fixed addresses. All three MCP entries use `mcp.tools.list`
+and `mcp.tool`, with the same optional `allowedTools` list. For the Custom MCP token
+method, `headerName` sends the token in another credential header than `Authorization`.
+
+**OAuth sign-in.** Save the connection, choose **Sign in**, check the host MSO shows, and
+approve access there. MSO reads the server's published OAuth details, requires PKCE S256,
+and identifies itself with a public client document or by dynamic registration. The
+connection renews its token when the server allows it. `mcp.disconnect` deletes MSO's
+tokens; it does not remove MSO from the service's own account settings. Sign-in needs:
+
+- an Owner on the installation's own address, with `OS_PUBLIC_ORIGIN` set to a public HTTPS origin;
+- that address reachable by the sign-in service, which may fetch
+  `/api/integrations/mcp/client-metadata`. The document holds no secret.
+
+Tokens are never exported, moved or shared with another credential user. A server that
+accepts only pre-registered apps cannot be used this way; use an access token.
+
+**Custom API.** `custom-api.request` takes `{ method, path, query, body }`. MSO refuses a
+path that leaves the saved address, a method the owner did not allow (blank allows GET
+only) and private network addresses, and does not follow redirects. Requests may hold
+64 KiB and answers are cut at 256 KiB. The key is removed from answers. Without a test
+path the connection is saved unverified. As with `mcp.tool`, arguments with a
+secret-shaped name such as `token` or `password` are refused, so an API that needs such a
+body field cannot be called.
 
 ## Native Google OAuth: Search Console and GA4
 

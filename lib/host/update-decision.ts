@@ -2,8 +2,8 @@
 // checkout may update at all (updateBranchReason / blockingReason), and whether an
 // UNATTENDED run may proceed (autoUpdateGate).
 //
-// This module is deliberately free of `server-only` and `@/` imports: the timer's
-// pre-flight (scripts/self-update-auto.ts) runs it under bun, outside Next.
+// This module is deliberately free of `@/` imports: the timer's pre-flight
+// (scripts/self-update-auto.ts) runs it under bun.
 import type { UpdateChannel } from "../prefs/updates";
 import type { UpdateConflictReport } from "./update-conflict";
 
@@ -28,6 +28,7 @@ export interface UpdateStatus {
    *  pulled without rebuilding — the state the panel calls "a build is pending". */
   buildSha: string;
   pendingBuild: boolean;
+  rustPending?: boolean;
   ahead: number;
   behind: number;
   commits: UpdateCommit[];
@@ -133,11 +134,12 @@ export function updateRefusal(status: UpdateStatus, rebuildOnly: boolean): Updat
 /** Files whose unattended replacement can strand the host: the updater itself, its
  *  lifecycle wrapper, and the unit/restart logic. A human must apply these. */
 export const UPDATER_PATHS = [
-  "lib/host/self-update.ts",
-  "lib/host/update-decision.ts",
-  "lib/host/self-update-channel.ts",
-  "lib/host/self-update-timer.ts",
-  "scripts/mso-service-update",
+  "lib/host/self-update.ts", "lib/host/update-decision.ts",
+  "lib/host/self-update-channel.ts", "lib/host/self-update-timer.ts",
+  "scripts/mso-service-update", "scripts/mso-update",
+  "scripts/lib/live-runtime.mjs", "scripts/lib/rust-runtime.mjs", "scripts/lib/update-gateway-runtimes.sh",
+  "rust-shell/crates/mso-shell-host/src/main.rs", "rust-shell/crates/mso-shell-host/src/update_restart.rs",
+  "rust-shell/crates/mso-shell-core/src/lib.rs", "rust-shell/crates/mso-shell-core/build.rs",
   "scripts/self-update.sh",
   "scripts/self-update-auto.ts",
   "scripts/mso-auto-update",
@@ -200,8 +202,8 @@ export function autoUpdateGate(facts: AutoGateFacts): AutoGate {
     return {
       run: false,
       reason: facts.targetFallback
-        ? `no release tag exists yet, so ${facts.target} is the target; already up to date`
-        : `already up to date with ${facts.target}`,
+        ? `no release tag exists yet, so ${facts.target} is the target. Source already up to date. Runtime unchecked.`
+        : `source already up to date with ${facts.target}. Runtime unchecked.`,
     };
   }
   if (facts.behind > 0) {

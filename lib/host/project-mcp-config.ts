@@ -1,3 +1,4 @@
+import type { McpProviderId } from "@/lib/infra/mcp-endpoints";
 import type { ProjectPluginId, PublicProjectMcpServer } from "@/lib/contracts/project-mcp";
 import { BUILT_IN_PLUGINS } from "@/lib/plugins/manifest";
 import { promises as fs } from "node:fs";
@@ -10,7 +11,8 @@ const MAX_SERVERS = 16;
 const MAX_ARGV = 32;
 const MAX_VALUE = 4096;
 
-type BaseServer = { consumer?: "mso"; plugin?: ProjectPluginId; protocolVersion?: "2026-07-28"; integration?: { user: string; connection: string }; name: string; headers: Record<string, string>; oauthConfigured: boolean };
+// Runtime-only partition key, never parsed from a project manifest or sent upstream.
+type BaseServer = { cacheScope?: string; consumer?: "mso"; plugin?: ProjectPluginId; protocolVersion?: "2026-07-28"; integration?: { /** Set by MSO for a direct connection call, never read from a project file. */ provider?: McpProviderId; user: string; connection: string }; name: string; headers: Record<string, string>; oauthConfigured: boolean };
 export type ProjectMcpServer = BaseServer & (
   | { transport: "stdio"; command: string; args: string[]; cwd: string; env: Record<string, string> }
   | { transport: "http"; url: string }

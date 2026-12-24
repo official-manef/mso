@@ -51,6 +51,7 @@ describe("changelog staleness gate", () => {
     const stale = spawnSync(process.execPath, ["scripts/gen-changelog.mjs", "--check"], { cwd: root, encoding: "utf8" });
     expect(stale.status, "a changelog that omits a commit must fail the gate").toBe(1);
     expect(stale.stderr).toMatch(/stale/i);
+    expect(stale.stderr).toContain("commit changes first");
 
     // Regenerating must make it current, and stay current on a second check — that is
     // what stops the "regenerate, then stale again" loop.
@@ -158,37 +159,45 @@ describe("changelog staleness gate", () => {
     expect(after.match(/a change that will be squashed/g)?.length, "still one row").toBe(1);
   });
 
-  // A squash can append more than one meta group. A branch that was itself a replay landed on
-  // main as "… (replay of #328) (#332)"; stripping only the last group left a key that no longer
-  // matched the bare subject, so main flipped stale after that merge and every open PR inherited
-  // a red changelog gate. The comparison must ignore the whole trailing run of meta groups.
+  // A squash can append more than one meta group. A branch that was itself a replay landed on main
+  // as "… (replay of #328) (#332)"; stripping only the last group left a key that no longer matched
+  // the bare subject, so main flipped stale. The comparison must ignore the whole trailing run.
   it("treats a trailing run of squash and replay markers as the same row", () => {
-    const root = mkdtempSync(path.join(os.tmpdir(), "mso-changelog-replay-"));
+    const root = mkdtempSync(path.join(os.tmpdir(), "mso-cl-replay-"));
     roots.push(root);
-    mkdirSync(path.join(root, "scripts"), { recursive: true });
-    mkdirSync(path.join(root, "docs"), { recursive: true });
+    for (const d of ["scripts", "docs"]) mkdirSync(path.join(root, d), { recursive: true });
     writeFileSync(path.join(root, "scripts/gen-changelog.mjs"), readFileSync(path.join(ROOT, "scripts/gen-changelog.mjs")));
-
-    const git = (...args: string[]) => spawnSync("git", args, { cwd: root, encoding: "utf8" });
-    const commit = (file: string, subject: string) => {
-      writeFileSync(path.join(root, file), file);
-      git("-c", "user.name=T", "-c", "user.email=t@example.invalid", "add", "-A");
-      git("-c", "user.name=T", "-c", "user.email=t@example.invalid", "commit", "-qm", subject);
-    };
+    const git = (...a: string[]) => spawnSync("git", ["-c", "user.name=T", "-c", "user.email=t@example.invalid", ...a], { cwd: root, encoding: "utf8" });
+    const run = (a: string[]) => spawnSync(process.execPath, ["scripts/gen-changelog.mjs", ...a], { cwd: root, encoding: "utf8" });
     git("init", "-q");
-    commit("a.txt", "feat(x): a replayed change");
+    writeFileSync(path.join(root, "a.txt"), "a"); git("add", "-A"); git("commit", "-qm", "feat(x): a replayed change");
+    expect(run([]).status).toBe(0);
+    writeFileSync(path.join(root, "b.txt"), "b"); git("add", "-A"); git("commit", "-qm", "feat(x): a replayed change (replay of #328) (#332)");
+    expect(run(["--check"]).status, "a doubled meta suffix must not invalidate the file").toBe(0);
+    const f = path.join(root, "docs/CHANGELOG.md");
+    writeFileSync(f, readFileSync(f, "utf8").replace("a replayed change", "a different change"));
+    expect(run(["--check"]).status, "a real content difference is still stale").toBe(1);
+  });
 
-    const gen = () => spawnSync(process.execPath, ["scripts/gen-changelog.mjs"], { cwd: root, encoding: "utf8" });
-    const check = () => spawnSync(process.execPath, ["scripts/gen-changelog.mjs", "--check"], { cwd: root, encoding: "utf8" }).status;
-    expect(gen().status).toBe(0);
-
-    // The same change lands once more, now carrying a replay marker AND a squash number.
-    commit("b.txt", "feat(x): a replayed change (replay of #328) (#332)");
-    expect(check(), "a doubled meta suffix must not invalidate the file").toBe(0);
-
-    // A genuinely different row must still fail, or the gate has stopped meaning anything.
-    const file = path.join(root, "docs/CHANGELOG.md");
-    writeFileSync(file, readFileSync(file, "utf8").replace("a replayed change", "a different change"));
-    expect(check(), "a real content difference is still stale").toBe(1);
+  // A squash of a multi-commit PR collapses N subjects into one while the branch wrote N lines. The
+  // extra lines are honest (each shipped) but byte equality failed on it, turning main red right
+  // after #435 (bcab95e6). A landed commit with NO line is the real defect and must still fail.
+  it("accepts a squash superset but still fails on a missing entry", () => {
+    const root = mkdtempSync(path.join(os.tmpdir(), "mso-cl-superset-"));
+    roots.push(root);
+    for (const d of ["scripts", "docs"]) mkdirSync(path.join(root, d), { recursive: true });
+    writeFileSync(path.join(root, "scripts/gen-changelog.mjs"), readFileSync(path.join(ROOT, "scripts/gen-changelog.mjs")));
+    const git = (...a: string[]) => spawnSync("git", ["-c", "user.name=T", "-c", "user.email=t@example.invalid", ...a], { cwd: root, encoding: "utf8" });
+    const run = (a: string[]) => spawnSync(process.execPath, ["scripts/gen-changelog.mjs", ...a], { cwd: root, encoding: "utf8" });
+    git("init", "-q");
+    writeFileSync(path.join(root, "a.txt"), "a"); git("add", "-A"); git("commit", "-qm", "feat(x): one change");
+    expect(run([]).status).toBe(0);
+    const f = path.join(root, "docs/CHANGELOG.md"), l = "- `x` one change";
+    writeFileSync(f, readFileSync(f, "utf8").replace(l, `${l}\n- \`x\` second`));
+    expect(run(["--check"]).status, "extra line from a squashed branch is not a lie").toBe(0);
+    writeFileSync(f, readFileSync(f, "utf8").replace(`${l}\n`, ""));
+    const m = run(["--check"]);
+    expect(m.status, "a commit with no entry must fail").toBe(1);
+    expect(m.stderr).toMatch(/missing entries/i);
   });
 });

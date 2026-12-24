@@ -1,0 +1,33 @@
+<script lang="ts">
+  import type { FileTypeFilter } from "./files-entry-meta.ts";
+  import "./FolderNavigation.css";
+  import type { FsRoot } from "./files-api.ts";
+  import type { FilesPresentation } from "../shell/shell-design.ts";
+  import ExplorerQuickAccess from "./ExplorerQuickAccess.svelte";
+
+  let {
+    variant, path, roots, empty, hasEntries, onNavigate,
+    fileType = $bindable<FileTypeFilter>("all"), filterText = $bindable(), showHidden = $bindable(),
+  }: {
+    variant: FilesPresentation;
+    path: string;
+    roots: readonly FsRoot[];
+    empty: boolean;
+    hasEntries: boolean;
+    onNavigate: (path: string) => void;
+    fileType?: FileTypeFilter; filterText: string;
+    showHidden: boolean;
+  } = $props();
+</script>
+
+{#if variant === "explorer"}<ExplorerQuickAccess roots={roots} currentPath={path} onNavigate={onNavigate} />{/if}
+{#if empty}
+  <div class="folder-empty">
+    <p class="empty-msg">{!hasEntries ? "This folder is empty." : filterText.trim() || fileType !== "all" ? "No matching items in this folder." : "This folder only contains hidden items."}</p>
+    {#if filterText.trim() || fileType !== "all"}
+      <button type="button" onclick={() => { filterText = ""; fileType = "all"; }}>Clear filters</button>
+    {:else if !showHidden && hasEntries}
+      <button type="button" onclick={() => { showHidden = true; }}>Show hidden files</button>
+    {/if}
+  </div>
+{/if}

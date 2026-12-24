@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { NextRequest } from "next/server";
+import { MsoRequest } from "@/lib/http/mso-fetch";
 
 const mocks = vi.hoisted(() => ({ view: vi.fn(), limited: vi.fn(), legacy: vi.fn() }));
 vi.mock("@/lib/auth/require-session", () => ({ getSessionContext: vi.fn(async () => ({ role: "owner", session: { device_id: "dev-owner" } })) }));
@@ -9,9 +9,8 @@ vi.mock("@/lib/infra/connection-service", () => ({
   projectProviderQuery: mocks.view,
 }));
 vi.mock("@/lib/infra", () => ({
-  INFRA_PROVIDER_IDS: ["dokploy"],
   isInfraProviderId: (id: string) => id === "dokploy",
-  readInfraProvider: async () => ({}),
+  listInfraProviders: async () => [{ id: "dokploy" }],
   removeInfraProvider: async () => undefined,
   setInfraProvider: async () => ({}),
   summarizeInfraProvider: (id: string) => ({ id }),
@@ -19,7 +18,7 @@ vi.mock("@/lib/infra", () => ({
 import { GET } from "./route";
 
 const SECRET = "synthetic_secret_deploy_key_do_not_leak";
-const request = (query = "") => new NextRequest("http://localhost/api/v1/infra/providers" + query, { headers: { host: "localhost" } });
+const request = (query = "") => new MsoRequest("http://localhost/api/v1/infra/providers" + query, { headers: { host: "localhost" } });
 
 describe("/api/v1/infra/providers project view", () => {
   it("returns cloud and self-hosted rows together for one project, without duplication", async () => {

@@ -3,9 +3,7 @@ import {constants,promises as fs} from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import type {DemoCredentialSummary} from "./demo-credentials";
-// `integrationManage` returns the union of every action's result; these tests know which one they called.
 type DemoList={demoUsers:DemoCredentialSummary[]};
-vi.mock("server-only",()=>({}));
 // Live authorization is exercised for real in the route; here we assert this layer refuses when it says no.
 const liveAuth=vi.hoisted(()=>({allowed:true}));
 vi.mock("@/lib/auth/live-authorization",()=>({liveSessionAuthorized:async()=>liveAuth.allowed}));
@@ -58,6 +56,15 @@ it("creates, lists, reads, updates and deletes a demo login, bumping revision",a
   await expect(demo.getDemoCredential({cwd:f.aliceDir,id:created.id})).rejects.toMatchObject({code:"demo_credential_not_found"});
 });
 
+it("rejects demo creation after owner reassignment or fallback to a parent route",async()=>{
+  const {manage,aliceDir:cwd}=await fixture(),create={action:"demo.create",cwd,confirm:true,email:EMAIL,password:DEMO_PASSWORD,expectedOwner:"alice"};
+  await manage({action:"folder.map",path:cwd,user:"bob",confirm:true});
+  await expect(manage(create)).rejects.toMatchObject({code:"demo_route_changed",status:409});
+  await manage({action:"folder.map",path:root,user:"alice",confirm:true});
+  await manage({action:"folder.unmap",path:cwd,confirm:true});
+  await expect(manage(create)).rejects.toMatchObject({code:"demo_route_changed",status:409});
+  await expect(manage({...create,cwd:await fs.realpath(root)})).resolves.toMatchObject({owner:"alice"});
+});
 it("rejects duplicate emails, bad input, and a cwd with no folder binding",async()=>{
   const f=await fixture(),demo=await import("./demo-credentials");
   await f.manage({action:"demo.create",confirm:true,cwd:f.aliceDir,email:EMAIL,password:DEMO_PASSWORD});
@@ -191,8 +198,8 @@ it("is reachable from the agent-side dispatch, and only demo.* bypasses metadata
 });
 
 it("serves a reveal only to a live Owner session, private no-store, body {key,value} only",async()=>{
-  const f=await withCredentials(),{POST}=await import("@/app/api/v1/integrations/route"),{NextRequest}=await import("next/server");
-  const request=(body:unknown)=>new NextRequest("https://mso.example.test/api/v1/integrations",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({mode:"reveal",...body as object})});
+  const f=await withCredentials(),{POST}=await import("@/app/api/v1/integrations/route"),{MsoRequest}=await import("@/lib/http/mso-fetch");
+  const request=(body:unknown)=>new MsoRequest("https://mso.example.test/api/v1/integrations",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({mode:"reveal",...body as object})});
   const ok=await POST(request({user:"alice",provider:"cloudflare",connection:"dns",key:"apiToken"}));
   expect(ok.status).toBe(200);
   expect(await ok.json()).toEqual({key:"apiToken",value:A_KEY});

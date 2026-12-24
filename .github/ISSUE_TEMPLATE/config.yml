@@ -3,3 +3,12 @@ contact_links:
   - name: Security vulnerability
     url: https://github.com/rahmanef63/mso/security/advisories/new
     about: Please report vulnerabilities privately through GitHub Security Advisories.
+  - name: Interactive live demo
+    url: https://manef.dev/mso/demo
+    about: Try MSO in Desktop, Tablet, or Phone preview mode (or full demo at https://mso.manef.dev/).
+  - name: Troubleshooting
+    url: https://github.com/rahmanef63/mso/blob/main/docs/TROUBLESHOOTING.md
+    about: Known symptoms and the supported recovery steps.
+  - name: What the license allows
+    url: https://github.com/rahmanef63/mso/blob/main/LICENSE-EXCEPTION.md
+    about: MSO is source-available (PolyForm Noncommercial 1.0.0). Commercial use needs a written license.

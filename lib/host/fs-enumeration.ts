@@ -1,6 +1,6 @@
 import { promises as fs } from "node:fs";
 import path from "node:path";
-import type { FsList } from "@/lib/os-api/types";
+import type { FsList } from "@/lib/contracts/os-api";
 import { HostError } from "./host-error";
 import { homeDir, isUnderRoot, readRootList, isCredentialPath, resolveReadable, resolveRoots } from "./paths";
 import { projectAliasTarget } from "./project-aliases";
@@ -31,6 +31,14 @@ async function bounded<T>(signal: AbortSignal | undefined, run: (charge: (bytes?
   } finally { clearTimeout(timer); }
 }
 
+/** A link opens as its target. One that is broken or leaves the read roots keeps the
+ * generic folder kind, so the listing says nothing about what lies outside. */
+async function linkKind(link: string): Promise<"dir" | "file"> {
+  const target = await resolveReadable(link).catch(() => null);
+  const stat = target ? await fs.stat(target).catch(() => null) : null;
+  return stat && !stat.isDirectory() ? "file" : "dir";
+}
+
 export async function listDir(requested: string, includeHidden = true, signal?: AbortSignal): Promise<FsList> {
   return bounded(signal, async (charge) => {
     charge();
@@ -40,13 +48,22 @@ export async function listDir(requested: string, includeHidden = true, signal?: 
     try {
       const real = await descriptorPath(held.handle, false);
       const entries: FsList["entries"] = [];
+      const pending: { name: string; kind: "dir" | "file"; ext?: string }[] = [];
       const dir = await fs.opendir(`/proc/self/fd/${held.handle.fd}`);
       for await (const e of dir) {
         charge();
         if ((!includeHidden && e.name.startsWith(".")) || isCredentialPath(path.join(real, e.name))) continue;
-        const entry = { name: e.name, kind: e.isDirectory() || e.isSymbolicLink() ? "dir" as const : "file" as const, size: 0, ext: e.name.includes(".") ? e.name.split(".").pop() : undefined };
+        // Reject the overflow before any stat. Statting thousands of names blows the 5s deadline and turns this 413 into a 408.
+        if (pending.length >= 1000) throw new HostError("Directory exceeds 1000 entries; choose a narrower directory", 413);
+        pending.push({ name: e.name, kind: e.isDirectory() || e.isSymbolicLink() ? "dir" : "file", ext: e.name.includes(".") ? e.name.split(".").pop() : undefined });
+      }
+      for (const item of pending) {
+        const stat = await fs.lstat(path.join(real, item.name)).catch(() => null);
+        const entry = {
+          name: item.name, kind: stat?.isSymbolicLink() ? await linkKind(path.join(real, item.name)) : item.kind, size: stat?.size ?? 0, ext: item.ext,
+          ...(stat && Number.isFinite(stat.mtimeMs) ? { mtime: stat.mtimeMs } : {}),
+        };
         charge(Buffer.byteLength(JSON.stringify(entry)));
-        if (entries.length >= 1000) throw new HostError("Directory exceeds 1000 entries; choose a narrower directory", 413);
         entries.push(entry);
       }
       entries.sort((a, b) => a.kind !== b.kind ? (a.kind === "dir" ? -1 : 1) : a.name.localeCompare(b.name));

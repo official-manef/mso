@@ -3,9 +3,7 @@
 // between "nothing happened, here is why" and a half-finished deploy — `next build`
 // deletes the .next the live service is serving from, so a refusal has to happen
 // BEFORE anything is touched.
-import { describe, expect, it, vi } from "vitest";
-
-vi.mock("server-only", () => ({}));
+import { describe, expect, it } from "vitest";
 
 const { parseCommits, blockingReason, updateBranchReason, updateUnitArgs } = await import("./self-update");
 const { isCanonicalMsoRemote, CANONICAL_MSO_REMOTE } = await import("./update-remote-authority");
@@ -27,7 +25,6 @@ const status = (over: Partial<Parameters<typeof blockingReason>[0]> = {}) => ({
   log: "",
   ...over,
 });
-
 
 describe("canonical Git remote recognition", () => {
   it("recognizes canonical HTTPS and SSH forms without treating forks as upstream", () => {

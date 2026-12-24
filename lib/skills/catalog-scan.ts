@@ -39,11 +39,27 @@ export async function readSkillFile(file: string): Promise<string | null> {
   return readBoundedRegularFile(file, SKILL_SCAN_LIMITS.maxSkillBytes, path.dirname(file));
 }
 
+/** The `description` value with its indented continuation lines folded, as YAML would. */
+function frontMatterDescription(yaml: string): string {
+  const lines = yaml.split("\n");
+  const start = lines.findIndex((line) => line.startsWith("description:"));
+  if (start < 0) return "";
+  const first = lines[start].slice("description:".length).trim();
+  const parts = /^[>|][-+\d]*(?:\s+#.*)?$/.test(first) ? [] : [first];
+  for (const line of lines.slice(start + 1)) {
+    if (line.trim() && !/^\s/.test(line)) break;
+    parts.push(line.trim());
+  }
+  return parts.filter(Boolean).join(" ").replace(/^["']|["']$/g, "").trim();
+}
+
 export function skillDescription(md: string): string {
-  const yaml = /^---\n([\s\S]*?)\n---/.exec(md)?.[1];
-  const fromYaml = yaml?.match(/^description:\s*(.+)$/m)?.[1]?.replace(/^["']|["']$/g, "").trim();
-  if (fromYaml) return fromYaml;
-  return md.split("\n").find((line) => line.trim() && !line.startsWith("#") && !line.startsWith("---"))?.trim() ?? "";
+  const text = md.replace(/\r\n?/g, "\n");
+  const front = /^---\n([\s\S]*?)\n---/.exec(text);
+  const described = front ? frontMatterDescription(front[1]) : "";
+  if (described) return described;
+  const body = front ? text.slice(front[0].length) : text;
+  return body.split("\n").find((line) => line.trim() && !line.startsWith("#") && !line.startsWith("---"))?.trim() ?? "";
 }
 
 type ClawHubOrigin = {
@@ -88,6 +104,7 @@ export async function scanRoot(
   deadlineAt: number,
   skipEntries = 0,
   budget = Number.POSITIVE_INFINITY,
+  excerpts?: WeakMap<SkillInfo, string>,
 ): Promise<{ found: Array<{ skill: SkillInfo; priority: number }>; stop?: "maxEntriesPerRoot" | "deadline" | "budget"; consumed: number }> {
   const found: Array<{ skill: SkillInfo; priority: number }> = [];
   let consumed = skipEntries;
@@ -131,9 +148,7 @@ export async function scanRoot(
             provenance = verified.provenance;
           }
           const contract = trust === "untrusted" ? undefined : await readSkillContract(dir).catch(() => undefined);
-          found.push({
-            priority: spec.priority,
-            skill: {
+          const skill: SkillInfo = {
               id: spec.project ? `${spec.project.id}/${entry.name}` : entry.name,
               name: entry.name,
               path: path.join(dir, SKILL_FILE),
@@ -143,8 +158,9 @@ export async function scanRoot(
               ...(spec.project ? { project: spec.project } : {}),
               ...(provenance ? { provenance } : {}),
               ...(contract ? { contract } : {}),
-            },
-          });
+          };
+          if (trust !== "untrusted") excerpts?.set(skill, md.slice(0, 18_000));
+          found.push({ priority: spec.priority, skill });
         }
       }
       consumed = seen; // ONLY now — the entry is fully handled.

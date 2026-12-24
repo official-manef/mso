@@ -131,7 +131,6 @@ export function mountScreenLoop({
   const onResize = () => { viewport.rows = output.rows || 24; sync(); };
   output.on?.("resize", onResize);
 
-
   const dispatchMouse = (event) => {
     // When mouse setting is off, ignore wheel and click completely so terminal selection works.
     if (!event || !mouseEnabled) return false;
@@ -180,7 +179,6 @@ export function mountScreenLoop({
   paint();
 
   const loop = {
-    active: true, session, paint, sync, suspend, resume,
     active: true,
     session,
     // Exposed so /find can move the window: the viewport is a closure local, and a command cannot reach

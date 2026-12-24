@@ -1,4 +1,4 @@
-// Next 16 renamed middleware.ts → proxy.ts. Three jobs:
+// Request policy for the Bun router (lib/http/router.ts).
 //  1. Host → managed app: on a managed-app host (hermes.os.…, openclaw.os.…, from
 //     NEXT_PUBLIC_MANAGED_APP_HOST_TEMPLATE) EVERY path is rewritten into that
 //     app's proxy route, so the dashboard is root-mounted at "/" on its own origin
@@ -9,14 +9,10 @@
 //     signed session cookie via requireSession(); this adds the second factor
 //     (mutating /api must come from our own origin), because those endpoints are
 //     literal host shell and the SameSite=Strict cookie is a single point.
-//  3. A per-request nonce + Content-Security-Policy on the HTML document. The app
-//     is PUBLIC and renders untrusted host content (fs bytes, terminal output),
-//     so a strict script-src is the XSS→host-RCE containment layer. Next reads
-//     the nonce from the REQUEST content-security-policy header and auto-nonces
-//     its own bootstrap + RSC inline scripts; x-nonce is our channel for the
-//     hand-written theme-noflash script in app/layout.tsx.
-import { NextResponse } from "next/server";
-import type { NextRequest } from "next/server";
+//  3. The Bun router forwards the per-request CSP nonce to lib/http/static-assets.ts.
+//     The Svelte bootstrap scripts must carry that same nonce for strict-dynamic.
+import { MsoResponse } from "@/lib/http/mso-fetch";
+import type { MsoRequest } from "@/lib/http/mso-fetch";
 import {
   MANAGED_APP_HOST_HEADER,
   isUnclaimedAppNamespaceHost,
@@ -47,7 +43,7 @@ const MUTATING = new Set(["POST", "PUT", "PATCH", "DELETE"]);
 const WEBSOCKET_UPGRADE = /(?:^|,)\s*websocket\s*(?:,|$)/i;
 
 // Mirrors SESSION_COOKIE in lib/auth/require-session.ts. Not imported from there:
-// that module pulls in next/headers, which middleware cannot use.
+// that module depends on the request header store, which this proxy must not import.
 
 // Only loopback. dashboardUrl comes from HERMES_DASHBOARD_URL / OPENCLAW_DASHBOARD_URL,
 // and the upgrade hop below is the one place a rewrite leaves this server — an env
@@ -63,17 +59,18 @@ const CAMOUFOX_NOVNC_URL =
 // Paths the matcher used to exclude. A matcher cannot exclude by HOST and /_next/*
 // must be blockable on an app host, so they reach middleware now and are waved
 // through here instead — identical outcome on the cockpit (no nonce, no policy, no
-// per-asset work). Prefix semantics kept exactly as the old negative lookahead's.
-const MATCHER_EXCLUDED = /^\/(?:_next\/static|_next\/image|favicon\.ico)/;
+// per-asset work). Require explicit path boundaries so /_app/immutable-evil or
+// /favicon.icox can never bypass CSP and reach the SPA fallback.
+const MATCHER_EXCLUDED = /^\/(?:_app\/immutable\/.+|_next\/static\/.+|_next\/image(?:\/|$)|favicon\.ico$)/;
 
 function blocked() {
-  return NextResponse.json({ error: "cross_origin_blocked" }, { status: 403 });
+  return MsoResponse.json({ error: "cross_origin_blocked" }, { status: 403 });
 }
 
 // Nothing but that app's own surface exists on an app host, and the app is not
 // Next: no dashboard serves /_next/*, it is only ever the cockpit's namespace.
 function notFound() {
-  return new NextResponse("Not Found", {
+  return new MsoResponse("Not Found", {
     status: 404,
     headers: { "content-type": "text/plain; charset=utf-8" },
   });
@@ -81,7 +78,7 @@ function notFound() {
 
 // Extracted so the app-host branch can apply the SAME rule: after its rewrite the
 // path starts with /api/, i.e. past the point where this gate would have run.
-function crossOriginMutation(request: NextRequest): boolean {
+function crossOriginMutation(request: MsoRequest): boolean {
   // Sec-Fetch-Site is a forbidden header — when present it is authoritative.
   const site = request.headers.get("sec-fetch-site");
   if (site) return site !== "same-origin" && site !== "none";
@@ -91,49 +88,53 @@ function crossOriginMutation(request: NextRequest): boolean {
     const expected =
       request.headers.get("x-forwarded-host") ??
       request.headers.get("host") ??
-      request.nextUrl.host;
+      request.msoUrl.host;
     try {
       return new URL(origin).host !== expected;
     } catch {
       return true;
     }
   }
-  return !request.cookies.get("session");
+  return !request.cookies.get("__Host-session") && !request.cookies.get("session");
 }
 
 // Per-directive rationale (verified against real usage):
-// - script-src: nonce (Next bootstrap/RSC/theme) + strict-dynamic (nonced
-//   bootstrap pulls /_next chunks) + wasm-unsafe-eval (@imgly onnxruntime WASM).
-// - style-src 'unsafe-inline': radix/konva/react + next/font inline styles;
-//   ignored for scripts once a nonce is present (CSP3), so no XSS weakening.
+// - script-src: nonce + strict-dynamic. A nonced bootstrap may load further
+//   scripts. wasm-unsafe-eval covers the image editor WASM runtime.
+// - style-src 'unsafe-inline': theme tokens and widget style attributes.
+//   Ignored for scripts once a nonce is present (CSP3), so no XSS weakening.
 // - img-src https:: quicklink favicons hit www.google.com directly + the stock
 //   picker renders arbitrary Openverse/Unsplash hosts + "paste any image URL".
 // - connect-src stays TIGHT (self + @imgly host): all AI/BYOK/stock/oauth fetches
 //   are SERVER-side, so the browser only hits same-origin /api — the exfil gate.
 // - frame-src https:: media-viewer PDF + widget "Embed" + app-store runtime iframes
 //   load external URLs (each sandboxed). worker/child blob: = SW + onnx worker.
-// ponytail: dev-only 'unsafe-eval' for Turbopack HMR + React dev stack traces.
-// Production keeps the strict policy (no eval). If a future dev tool needs more,
-// widen here rather than dropping the whole CSP in development.
-const DEV_SCRIPT_SRC = process.env.NODE_ENV === "production" ? "" : " 'unsafe-eval'";
+// Production hardening is always the default when NODE_ENV is unset. Dev-only
+// relaxations ('unsafe-eval' and loopback framing) require explicit opt-in via
+// MSO_DEV=1 or NODE_ENV=development.
+function isExplicitDevMode(): boolean {
+  return process.env.MSO_DEV === "1" || process.env.NODE_ENV === "development";
+}
 
 // frame-ancestors 'none' exists to stop a public page from clickjacking exec/fs
 // buttons. But an agent's local preview panel renders this app inside an iframe, so
 // 'none' hides the app from the only person running it. The relaxation is deliberately
-// narrow: development only, and only when the request itself arrived on a loopback
-// host, so a dev server bound to 0.0.0.0 is not frameable from the LAN. Production
-// keeps 'none' and the static X-Frame-Options DENY untouched.
+// narrow: explicit development mode only, and only when the request itself arrived on
+// a loopback host, so a dev server bound to 0.0.0.0 is not frameable from the LAN.
+// Production (and unset NODE_ENV) keeps 'none' and X-Frame-Options: DENY.
 const LOOPBACK_HOSTS = new Set(["localhost", "127.0.0.1", "[::1]", "::1"]);
-function isLoopbackDevRequest(request: NextRequest): boolean {
-  if (process.env.NODE_ENV === "production") return false;
-  const host = request.headers.get("host")?.split(":")[0]?.toLowerCase() ?? "";
+function isLoopbackDevRequest(request: MsoRequest): boolean {
+  if (!isExplicitDevMode()) return false;
+  const rawHost = request.headers.get("host")?.trim().toLowerCase() ?? "";
+  const host = rawHost.startsWith("[") ? rawHost.slice(0, rawHost.indexOf("]") + 1) : rawHost.split(":")[0];
   return LOOPBACK_HOSTS.has(host);
 }
 
 function contentSecurityPolicy(nonce: string, frameable = false): string {
+  const devScriptSrc = isExplicitDevMode() ? " 'unsafe-eval'" : "";
   return [
     "default-src 'self'",
-    `script-src 'self' 'nonce-${nonce}' 'strict-dynamic' 'wasm-unsafe-eval'${DEV_SCRIPT_SRC}`,
+    `script-src 'self' 'nonce-${nonce}' 'strict-dynamic' 'wasm-unsafe-eval'${devScriptSrc}`,
     // Appearance presets name families the app does not bundle; fonts.ts injects
     // one fonts.googleapis.com stylesheet and the files come from
     // fonts.gstatic.com. Allowing both is data-only (style/font), so script-src
@@ -158,11 +159,18 @@ function contentSecurityPolicy(nonce: string, frameable = false): string {
   ].join("; ");
 }
 
-export async function proxy(request: NextRequest) {
-  const { pathname } = request.nextUrl;
+// The document path sent no Permissions-Policy, so browsers fell back to permissive
+// defaults (ZAP 10063). Deny the capabilities the app never uses and keep
+// clipboard-write for the copy buttons (navigator.clipboard.writeText).
+function permissionsPolicy(): string {
+  return "camera=(), microphone=(), geolocation=(), payment=(), usb=(), serial=(), hid=(), clipboard-write=(self)";
+}
+
+export async function proxy(request: MsoRequest) {
+  const { pathname } = request.msoUrl;
   const contentLength = request.headers.get("content-length");
   if (contentLength && Number(contentLength) > requestBodyLimit(pathname))
-    return NextResponse.json({ error: "request_too_large" }, { status: 413 });
+    return MsoResponse.json({ error: "request_too_large" }, { status: 413 });
 
   // Which app host this is, if any. The HOST header is authoritative and
   // x-forwarded-host is deliberately NOT consulted here: Traefik routes on Host
@@ -172,7 +180,7 @@ export async function proxy(request: NextRequest) {
   // that could claim the cockpit host would escape the rewrite below and reach
   // /api/v1/exec with a session cookie that is now sent to that host. The opposite
   // lie (claiming an app host while on the cockpit) only restricts the request.
-  const host = request.headers.get("host") ?? request.nextUrl.host;
+  const host = request.headers.get("host") ?? request.msoUrl.host;
   const managedApp = managedAppIdForHost(host);
   const sessionApp = !IS_DEMO && await sessionAppForHost(host);
   if (sessionApp && !managedApp && !isCamoufoxViewerHost(host)) {
@@ -181,7 +189,7 @@ export async function proxy(request: NextRequest) {
     if (MUTATING.has(request.method) && request.headers.get("origin") !== sessionApp.origin) return blocked();
     const gate = await gateShellApp(request, sessionApp);
     if (gate) return gate;
-    const result = NextResponse.rewrite(shellAppTarget(sessionApp, request.nextUrl), {
+    const result = MsoResponse.rewrite(shellAppTarget(sessionApp, request.msoUrl), {
       request: { headers: shellAppUpstreamHeaders(request.headers, sessionApp) },
     });
     for (const [name, value] of Object.entries(shellAppResponseHeaders())) result.headers.set(name, value);
@@ -213,8 +221,8 @@ export async function proxy(request: NextRequest) {
     if (!upstreamPath) return notFound();
     const target = new URL(base);
     target.pathname = upstreamPath;
-    target.search = request.nextUrl.search;
-    const response = NextResponse.rewrite(target, {
+    target.search = request.msoUrl.search;
+    const response = MsoResponse.rewrite(target, {
       request: { headers: upstreamSocketHeaders(request.headers) },
     });
     response.headers.set("Content-Security-Policy", camoufoxViewerCsp());
@@ -240,7 +248,7 @@ export async function proxy(request: NextRequest) {
   const ingress = projectIngressDecision(request, managedApp, pathname);
   if (ingress.matched) {
     if (!ingress.target) return blocked();
-    return NextResponse.rewrite(new URL(ingress.target), { request: { headers: projectIngressHeaders(request.headers) } });
+    return MsoResponse.rewrite(new URL(ingress.target), { request: { headers: projectIngressHeaders(request.headers) } });
   }
 
   // A host inside the app namespace that is NOT an app (a new `X.mso.example.com`
@@ -270,29 +278,22 @@ export async function proxy(request: NextRequest) {
     const headers = new Headers(request.headers);
     // set(), not append(): this overwrites whatever copy the client sent.
     headers.set(MANAGED_APP_HOST_HEADER, managedApp);
-    // No trailing slash: "/" must become the prefix itself. Next 308-redirects a
-    // trailing slash away before middleware even runs, and re-adding one here would
-    // send that redirect back to this host to be rewritten a second time, one prefix
-    // deeper. Two traps in building this URL:
-    //  • use nextUrl.origin EXACTLY. A reverse proxy sets x-forwarded-proto, so Next
-    //    describes its own plain-HTTP listener with a synthetic https://loopback origin
-    //    (verified on Next 16.3.8: resolve-routes getRelativeURL compares the rewrite
-    //    origin against initUrl by exact equality). Any other origin — e.g. downgrading
-    //    the loopback scheme to match the socket — is classified EXTERNAL and self-hopped
-    //    over the network against the public Host, where middleware re-runs as a non-app
-    //    host, strips the marker below, and 404s the proxy route.
-    //  • a plain URL, not nextUrl.clone(): NextURL remembers the incoming trailing
-    //    slash and puts it back when the pathname is reassigned.
+    // No trailing slash: "/" must become the prefix itself. Re-adding one would
+    // send the redirect back to this host and rewrite it a second time, one prefix
+    // deeper. Use msoUrl.origin exactly. A reverse proxy sets x-forwarded-proto, so
+    // the request can carry an https loopback origin while the socket is plain HTTP.
+    // A different origin is fetched upstream instead of served here, and the marker
+    // is stripped on the way back.
     const path = `${proxyPrefix(managedApp)}${pathname.replace(/\/+$/, "")}`;
-    return NextResponse.rewrite(
-      new URL(`${path}${request.nextUrl.search}`, request.nextUrl.origin),
+    return MsoResponse.rewrite(
+      new URL(`${path}${request.msoUrl.search}`, request.msoUrl.origin),
       {
         request: { headers },
       },
     );
   }
 
-  if (MATCHER_EXCLUDED.test(pathname)) return NextResponse.next();
+  if (MATCHER_EXCLUDED.test(pathname)) return MsoResponse.next();
 
   // Machine-to-machine protocol surfaces are JSON/SSE, not HTML, and are reached
   // cross-origin by design. They live outside /api deliberately: browser-cookie
@@ -303,36 +304,33 @@ export async function proxy(request: NextRequest) {
   // NOTE /oauth/authorize is NOT here on purpose — it is a real HTML consent page
   // and must keep the nonce + document CSP. Only machine protocol endpoints are listed.
   const isMcp =
-    pathname === "/mcp" ||
-    pathname.startsWith("/.well-known/oauth-") ||
-    pathname === "/oauth/token" ||
-    pathname === "/oauth/register";
-  const isA2A =
-    pathname === "/a2a/v1" || pathname === "/.well-known/agent-card.json";
+    pathname === "/mcp" || pathname.startsWith("/.well-known/oauth-") ||
+    pathname === "/oauth/token" || pathname === "/oauth/register";
+  const isA2A = pathname === "/a2a/v1" || pathname === "/.well-known/agent-card.json";
   const isMachineProtocol = isMcp || isA2A;
-  // Workflow webhook triggers are intentionally inbound machine endpoints. Their
-  // own route enforces method, rate, body bounds, idempotency and optional bearer
-  // auth; browser-cookie CSRF proof would make legitimate external webhooks
-  // impossible and is not their authentication authority.
-  const isWorkflowWebhook = pathname.startsWith("/api/v1/workflows/webhook/");
+  // Workflow hooks and channel callbacks are inbound machine endpoints. Each
+  // route checks its own secret or provider signature. Browser-cookie CSRF
+  // proof would reject Discord, Telegram, and external workflow callers.
+  const isInboundWebhook =
+    pathname.startsWith("/api/v1/workflows/webhook/") ||
+    pathname.startsWith("/api/v1/channels/discord/") ||
+    pathname.startsWith("/api/v1/channels/telegram/");
   const isApi = pathname.startsWith("/api/") || isMachineProtocol || (["/integrations", "/integrations/manager", "/integrations/embed"].includes(pathname) && ["GET", "HEAD"].includes(request.method));
   // The historical same-origin bridge is permanently closed. noVNC is executable
   // third-party code and is served only from its reserved split-origin host above.
   if (pathname.startsWith("/camoufox-vnc/")) return notFound();
 
-  // CSRF depth-2 for mutating owner/browser APIs. Machine protocols are excluded:
-  // their explicit bearer authentication is authoritative, while same-origin proof
-  // would break legitimate remote MCP/A2A clients. /api/v1/a2a stays protected
-  // because it is the owner management API, not the A2A protocol endpoint.
-  if (
-    MUTATING.has(request.method) &&
-    isApi &&
-    !isMachineProtocol &&
-    pathname !== "/api/internal/socket-policy" &&
-    !isWorkflowWebhook &&
-    pathname !== "/api/integrations/setup" &&
-    crossOriginMutation(request)
-  )
+  // CSRF depth-2 for mutating owner/browser APIs and OAuth consent approval
+  // (POST /oauth/authorize). Machine protocols are excluded: their explicit bearer
+  // authentication is authoritative, while same-origin proof would break legitimate
+  // remote MCP/A2A clients. /api/v1/a2a stays protected because it is the owner
+  // management API, not the A2A protocol endpoint.
+  const isOAuthAuthorize = pathname.replace(/\/+$/, "") === "/oauth/authorize";
+  const needsCsrfGate =
+    isOAuthAuthorize ||
+    (isApi && !isMachineProtocol && !isInboundWebhook &&
+      pathname !== "/api/internal/socket-policy" && pathname !== "/api/integrations/setup");
+  if (MUTATING.has(request.method) && needsCsrfGate && crossOriginMutation(request))
     return blocked();
 
   // /api owns its own response headers (fs/raw sets `content-security-policy:
@@ -346,14 +344,11 @@ export async function proxy(request: NextRequest) {
     if (request.headers.has(MANAGED_APP_HOST_HEADER)) {
       const stripped = new Headers(request.headers);
       stripped.delete(MANAGED_APP_HOST_HEADER);
-      return NextResponse.next({ request: { headers: stripped } });
+      return MsoResponse.next({ request: { headers: stripped } });
     }
-    return NextResponse.next();
+    return MsoResponse.next();
   }
 
-  // Per-request nonce for the HTML document. Edge-safe (crypto + btoa, no
-  // Buffer). Next reads the nonce from the REQUEST content-security-policy header
-  // and auto-nonces its bootstrap + RSC scripts; x-nonce feeds our layout script.
   const nonce = btoa(crypto.randomUUID());
   const frameable = isLoopbackDevRequest(request);
   const csp = contentSecurityPolicy(nonce, frameable);
@@ -361,13 +356,14 @@ export async function proxy(request: NextRequest) {
   requestHeaders.delete(MANAGED_APP_HOST_HEADER);
   requestHeaders.set("x-nonce", nonce);
   requestHeaders.set("content-security-policy", csp);
-  const response = NextResponse.next({ request: { headers: requestHeaders } });
+  const response = MsoResponse.next({ request: { headers: requestHeaders } });
   response.headers.set("Content-Security-Policy", csp);
-  // The static next.config header says DENY. It cannot see NODE_ENV or the request host,
-  // and XFO has no "allow this specific parent" value, so for a loopback dev request the
-  // header is removed and CSP frame-ancestors is the only, explicit gate. Production
-  // keeps the DENY header untouched.
+  response.headers.set("Permissions-Policy", permissionsPolicy());
+  // Enforce clickjacking defense on cockpit documents in production (and any
+  // non-loopback host). Loopback explicit dev mode omits XFO so the local preview
+  // iframe can frame the app under CSP frame-ancestors *.
   if (frameable) response.headers.delete("X-Frame-Options");
+  else response.headers.set("X-Frame-Options", "DENY");
   applyPrivatePageCachePolicy(response, request);
   return response;
 }
@@ -376,11 +372,10 @@ export async function proxy(request: NextRequest) {
 // excluded (/_next/static, /_next/image, favicon.ico) and a rewrite cannot fire for
 // a path middleware never sees — a Traefik-level block is not available. The
 // cockpit short-circuits those in MATCHER_EXCLUDED above.
-export const config = {
-  // Routes that stream their own bounded body skip the clone middleware entirely.
-  // Written out literally: a matcher is a compile-time string, so deriving it from
-  // BODY_CLONE_BYPASS at runtime only looked equivalent while being impossible to
-  // review (and the first escaped version silently failed to match). The policy test
-  // asserts that this list and BODY_CLONE_BYPASS stay in sync.
+export const proxyMatcher = {
+  // Routes that stream their own bounded body skip the clone step entirely.
+  // Written out literally so the policy test can parse the same string the
+  // proxy uses. Deriving it at runtime hid the first escaped mismatch. The
+  // policy test asserts that this list and BODY_CLONE_BYPASS stay in sync.
   matcher: ["/((?!api/v1/fs/upload$|api/auth/account/icon$).*)"],
 };

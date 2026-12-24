@@ -3,6 +3,7 @@
 import { requireSession } from "@/lib/auth/require-session";
 import type { DeviceRole } from "@/lib/auth/roles";
 import { IS_DEMO } from "@/lib/demo";
+import { isManagedAppId, managedAppMinRole } from "@/lib/managed-apps/catalog";
 
 const READ_METHODS = new Set(["GET", "HEAD", "OPTIONS"]);
 const VIEWER_READ_PATHS = new Set([
@@ -19,6 +20,7 @@ const OWNER_PREFIXES = [
   "/api/v1/exec/",
   "/api/v1/editor/",
   "/api/v1/term/",
+  "/api/v1/sys/ai-usage",
   "/api/v1/sys/audit",
   "/api/v1/sys/cleanup",
   "/api/v1/sys/update",
@@ -54,9 +56,40 @@ export function requiredRoleForRequest(req?: Request): DeviceRole {
     // A job may be an install/update/rollback/uninstall started by Owner. Reading
     // its progress is operational; terminating it changes an Owner-authorized flow.
     if (method === "DELETE" && /\/jobs\/[a-f0-9]{24}$/.test(pathname)) return "owner";
+    // Dashboard session tickets and proxied UI/socket routes inherit the app's minRole
+    // (defaulting to owner for terminal-capable apps like t3, hermes, orca, openclaw)
+    // so an Operator cannot bypass Owner-only exec/term boundaries through an app UI.
+    const dashboardMatch = /^\/api\/v1\/managed-apps\/([^/]+)\/(?:session|proxy)(?:\/|$)/.exec(pathname);
+    if (dashboardMatch) {
+      const appId = dashboardMatch[1];
+      return isManagedAppId(appId) ? managedAppMinRole(appId) : "owner";
+    }
     return "operator";
   }
   if (pathname === "/api/v1/managed-apps") return "operator";
+
+  if (pathname === "/api/v1/artcraft" || pathname.startsWith("/api/v1/artcraft/")) {
+    if (pathname === "/api/v1/artcraft/install") return "owner";
+    if (pathname === "/api/v1/artcraft/preview") {
+      try {
+        const generate = new URL(req.url).searchParams.get("generate");
+        if (generate === "1" || generate === "true") return "operator";
+      } catch { return "owner"; }
+      return READ_METHODS.has(method) ? "viewer" : "operator";
+    }
+    if (pathname === "/api/v1/artcraft/jobs" || /^\/api\/v1\/artcraft\/jobs\/[a-zA-Z0-9_-]+$/.test(pathname)) {
+      return READ_METHODS.has(method) ? "viewer" : "operator";
+    }
+    if (
+      READ_METHODS.has(method) &&
+      (pathname === "/api/v1/artcraft" ||
+        pathname === "/api/v1/artcraft/capabilities" ||
+        pathname === "/api/v1/artcraft/preview/artifact")
+    ) {
+      return "viewer";
+    }
+    return "owner";
+  }
 
   if (OWNER_PREFIXES.some((prefix) => pathname.startsWith(prefix))) return "owner";
   if (READ_METHODS.has(method) && (

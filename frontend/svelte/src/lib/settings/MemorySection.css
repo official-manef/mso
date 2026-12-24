@@ -1,0 +1,64 @@
+  .memory-section .sub-heading { margin: 0; font-size: 0.8125rem; font-weight: 600; color: var(--text); }
+  .memory-section .add-row { display: flex; align-items: center; gap: 0.5rem; flex-wrap: wrap; }
+  .memory-section .fact-input { flex: 1 1 13rem; min-width: 0; }
+  .memory-section .fact-input input { width: 100%; }
+  .memory-section .metric-grid {
+    display: grid;
+    gap: 0.625rem;
+    margin: 0;
+    grid-template-columns: repeat(auto-fit, minmax(min(9rem, 100%), 1fr));
+  }
+  .memory-section .metric-box {
+    padding: 0.625rem 0.75rem;
+    border: 1px solid var(--border);
+    border-radius: 0.5rem;
+    background: var(--surface);
+    min-width: 0;
+  }
+  .memory-section .metric-box dt {
+    font-size: 0.72rem;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+    color: var(--muted);
+  }
+  .memory-section .metric-box dd {
+    margin: 0.25rem 0 0;
+    font-size: 0.875rem;
+    font-weight: 600;
+    color: var(--text);
+    overflow-wrap: anywhere;
+  }
+  .memory-section .confirm-box,
+  .memory-section .result-card {
+    display: grid;
+    gap: 0.5rem;
+    padding: 0.75rem;
+    border: 1px solid var(--border);
+    border-radius: 0.5rem;
+    background: var(--surface);
+  }
+  .memory-section .confirm-box { border-color: var(--accent); }
+  .memory-section .confirm-box p,
+  .memory-section .result-title { margin: 0; font-size: 0.84rem; color: var(--text); }
+  .memory-section .history-block {
+    display: grid;
+    gap: 0.5rem;
+    padding-top: 0.5rem;
+    border-top: 1px solid var(--border);
+  }
+  .memory-section .item-list { list-style: none; padding: 0; margin: 0; display: grid; gap: 0.5rem; }
+  .memory-section .item-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.625rem;
+    flex-wrap: wrap;
+    padding: 0.625rem 0.75rem;
+    border: 1px solid var(--border);
+    border-radius: 0.5rem;
+    background: var(--surface);
+  }
+  .memory-section .item-copy { display: grid; gap: 0.15rem; min-width: 0; flex: 1 1 12rem; }
+  .memory-section .fact-text { font-size: 0.875rem; color: var(--text); overflow-wrap: anywhere; }
+  .memory-section .meta-line { font-size: 0.78rem; color: var(--muted); overflow-wrap: anywhere; }
+  .memory-section .item-actions { display: flex; align-items: center; gap: 0.4rem; flex-wrap: wrap; }

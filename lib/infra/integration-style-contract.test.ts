@@ -3,7 +3,7 @@ import { CONNECTION_MANAGER_STYLE } from "./connection-ui-style";
 import { INTEGRATION_FORM_STYLE } from "./setup-ui";
 import { PORTABILITY_STYLE } from "./portable/ui";
 import { INTEGRATION_PAGE_STYLE } from "./setup-page";
-import { SETTINGS_COMPACT_MAX } from "@/lib/presentation/responsive-contract";
+import { CONNECTION_CARD_COMPACT_MAX, CONNECTION_MANAGER_COMPACT_MAX, SETTINGS_COMPACT_MAX } from "@/lib/presentation/responsive-contract";
 import { readFileSync } from "node:fs";
 
 const styles = {
@@ -17,7 +17,10 @@ const styles = {
 // The generated CSS receives the query threshold from the shared responsive SSOT;
 // feature source files themselves must not own that value.
 function withoutSharedBreakpoint(css: string) {
-  return css.replaceAll(SETTINGS_COMPACT_MAX, "TOKEN_BREAKPOINT");
+  return css
+    .replaceAll(SETTINGS_COMPACT_MAX, "TOKEN_BREAKPOINT")
+    .replaceAll(CONNECTION_MANAGER_COMPACT_MAX, "TOKEN_BREAKPOINT")
+    .replaceAll(CONNECTION_CARD_COMPACT_MAX, "TOKEN_BREAKPOINT");
 }
 
 describe("Integrations visual token contract", () => {
@@ -41,8 +44,8 @@ describe("Integrations visual token contract", () => {
       if (!/(^|[\s,{])select[\s,{:.]/.test(css)) continue;
       expect(css, `${name} must theme native select options`).toMatch(/select option\{background-color:var\(--/);
     }
-    const globals = readFileSync(new URL("../../app/globals.css", import.meta.url), "utf8");
-    expect(globals).toMatch(/select option,\s*\nselect optgroup \{\s*\n\s*background-color: var\(--background\);\s*\n\s*color: var\(--foreground\);/);
+    const globals = readFileSync(new URL("../../frontend/svelte/src/styles.css", import.meta.url), "utf8");
+    expect(globals).toMatch(/select option,\s*\nselect optgroup \{\s*\n\s*background-color: var\(--panel-solid\);\s*\n\s*color: var\(--text\);/);
   });
 
   it("uses the shared Settings semantic surfaces and accent", () => {
@@ -55,7 +58,12 @@ describe("Integrations visual token contract", () => {
     expect(INTEGRATION_FORM_STYLE).toContain("color:var(--settings-action-text)");
   });
   it("keeps the structural query threshold outside Integrations feature source", () => {
-    for (const file of ["connection-ui-style.ts", "setup-ui.ts", "portable/ui.ts"]) {
+    const manager = readFileSync(new URL("connection-ui-style.ts", import.meta.url), "utf8");
+    expect(manager).not.toContain(CONNECTION_MANAGER_COMPACT_MAX);
+    expect(manager).not.toContain(CONNECTION_CARD_COMPACT_MAX);
+    expect(manager).toContain("CONNECTION_MANAGER_COMPACT_MAX");
+    expect(manager).toContain("CONNECTION_CARD_COMPACT_MAX");
+    for (const file of ["setup-ui.ts", "portable/ui.ts"]) {
       const source = readFileSync(new URL(file, import.meta.url), "utf8");
       expect(source).not.toContain(SETTINGS_COMPACT_MAX);
       expect(source).toContain("SETTINGS_COMPACT_MAX");

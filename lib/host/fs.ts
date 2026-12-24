@@ -6,18 +6,21 @@ import type { FileHandle } from "node:fs/promises";
 import path from "node:path";
 import { openReadableHandle, pinDirectory, readBoundedBytes } from "./fs-descriptors";
 import { copyPinned, removePinned } from "./fs-recursive";
+import { applyReplacedMetadata } from "./fs-replace";
 import { randomUUID } from "node:crypto";
-import type { FsUsage } from "@/lib/os-api/types";
+import type { FsUsage } from "@/lib/contracts/os-api";
 import { HostError } from "./host-error";
 import {
   assertNoAppSecretDescendants,
   assertNoCredentialDescendants,
   assertNoSensitiveDescendants,
   assertNotRoot,
+  homeDir,
   readRootList,
   resolveReadable,
   safeMkdirPath,
   safeWritePath,
+  writeRootList,
 } from "./paths";
 
 export { listDir, searchFs } from "./fs-enumeration";
@@ -47,7 +50,8 @@ export async function writeFile(requested: string, content: string): Promise<voi
   try {
     tmp = await parent.child(`${path.basename(p)}.tmp-${randomUUID()}`);
     handle = await fs.open(tmp, fsConstants.O_WRONLY | fsConstants.O_CREAT | fsConstants.O_EXCL | fsConstants.O_NOFOLLOW, 0o600);
-    await handle.writeFile(content ?? ""); await handle.close();
+    await handle.writeFile(content ?? "");
+    await applyReplacedMetadata(handle, await parent.child(path.basename(p)), 0o600); await handle.close();
     await fs.rename(tmp, await parent.child(path.basename(p)));
   } finally { await handle?.close().catch(() => undefined); if (tmp) await fs.unlink(tmp).catch(() => undefined); await parent.handle.close(); }
 }
@@ -58,30 +62,53 @@ export async function makeDir(requested: string): Promise<void> {
   await dir.handle.close();
 }
 
+async function resolveWritableEntry(requested: string): Promise<string> {
+  const h = homeDir();
+  const absolute = !requested || requested === "~" || requested === "/"
+    ? h
+    : requested.startsWith("~/") ? path.join(h, requested.slice(2)) : path.resolve(requested);
+  const normalized = path.resolve(absolute);
+  if (writeRootList().some((root) => path.resolve(root) === normalized)) {
+    throw new HostError("Refusing to modify a root directory");
+  }
+  await assertNotRoot(normalized);
+  const entry = await safeWritePath(requested, false);
+  await assertNotRoot(entry);
+  return entry;
+}
+
 export async function remove(requested: string): Promise<void> {
-  const p = await safeWritePath(requested, true);
-  await assertNotRoot(p);
-  await assertNoCredentialDescendants(p);
+  const p = await resolveWritableEntry(requested);
   const parent = await pinDirectory(path.dirname(p), true);
-  try { await removePinned(await parent.child(path.basename(p))); }
-  finally { await parent.handle.close(); }
+  try {
+    const target = await parent.child(path.basename(p));
+    const stat = await fs.lstat(target);
+    if (!stat.isDirectory()) { await fs.unlink(target); return; }
+    await assertNoCredentialDescendants(p);
+    await removePinned(target);
+  } finally { await parent.handle.close(); }
 }
 
 export async function move(from: string, to: string): Promise<void> {
-  const src = await safeWritePath(from, true);
-  await assertNotRoot(src);
-  assertNoSensitiveDescendants(src); // fixed sensitive locations under a parent
-  assertNoAppSecretDescendants(src); // the cockpit's own .env* under a parent
-  await assertNoCredentialDescendants(src); // loose id_* / *.pem anywhere below
+  const src = await resolveWritableEntry(from);
   const dest = await safeWritePath(to, false);
+  await assertNotRoot(dest);
   const sourceParent = await pinDirectory(path.dirname(src), true);
   let destParent;
   try {
+    const source = await sourceParent.child(path.basename(src));
+    const stat = await fs.lstat(source);
+    if (!stat.isSymbolicLink()) {
+      assertNoSensitiveDescendants(src); // fixed sensitive locations under a parent
+      assertNoAppSecretDescendants(src); // the cockpit's own .env* under a parent
+      await assertNoCredentialDescendants(src); // loose id_* / *.pem anywhere below
+    }
     destParent = await pinDirectory(path.dirname(dest), true);
-    const source = await sourceParent.child(path.basename(src)), target = await destParent.child(path.basename(dest));
+    const target = await destParent.child(path.basename(dest));
     try { await fs.rename(source, target); }
     catch (error) {
       if ((error as NodeJS.ErrnoException).code !== "EXDEV") throw error;
+      if (stat.isSymbolicLink() && !(await fs.lstat(source)).isSymbolicLink()) throw new HostError("Entry changed during move");
       await copyPinned(source, target);
       await removePinned(await sourceParent.child(path.basename(src)));
     }

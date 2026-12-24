@@ -14,7 +14,7 @@ Camoufox is MSO's anti-fingerprinting Firefox on a headless X display. It is use
 ## Two browser modes
 
 1. **Agent automation (default for website checks/audits):** use the verified `camoufox-browse` skill with a disposable profile. The persistent `camoufox-vnc.service` may remain off. Do not reuse the human profile or its cookies.
-2. **Human persistent Browser app:** use `browser_status` / `browser_power` only when the user wants the live MSO Browser window or explicitly needs the saved human browser session.
+2. **Human persistent Browser app:** use `mso_browser(action="status")` / `mso_browser(action="power")` only when the user wants the live MSO Browser window or explicitly needs the saved human browser session.
 
 ## What an agent may do
 
@@ -25,6 +25,40 @@ Camoufox is MSO's anti-fingerprinting Firefox on a headless X display. It is use
 - If the agent found the persistent session off and started it itself, stop it after the task unless the user asked to leave it running.
 - Tell the user to open the Browser app / Settings to drive the live persistent screen.
 - Diagnose non-secret service failures and resource pressure.
+
+## Page kit for automated runs
+
+`scripts/page-kit.mjs` in this skill is a set of read-only Playwright helpers for the disposable `camoufox-browse` page. They work with any Playwright page, need no extra dependency, and never patch or mask the page:
+
+```js
+// MSO_ROOT resolves as in "Persistent Browser app power" below.
+const { openPage } = await import(`${process.env.MSO_ROOT}/claude-skills/mso-camoufox/scripts/page-kit.mjs`);
+
+const result = await openPage(page, "https://example.com");
+if (result.challenge.state !== "clear") {
+  // checking that never cleared, needs-user or blocked: stop and ask the user to take over
+  // in the Browser app. Do not retry or click the challenge.
+}
+console.log(result.full);                // first read: full accessibility snapshot
+await page.click("text=Next");
+console.log((await result.read()).diff);  // later reads of the same URL: changed lines only
+```
+
+- `openPage` = navigate, settle, wait out a self-solving interstitial, reject a cookie banner, read.
+- `createSettler(page).settle()` waits until XHR/fetch and visible `aria-busy`/skeleton/shimmer placeholders have been quiet for 500 ms (10 s cap).
+- `awaitChallenge(page)` returns `clear`, `needs-user` or `blocked`; a "checking" interstitial still showing after 15 s becomes `needs-user`.
+- `rejectCookieBanner(page)` clicks only a visible reject/decline control. It never accepts.
+- `createReader(page)` returns the full snapshot first, then line diffs until the URL changes.
+
+## Local agent actions for operator-owned fixture pages
+
+For a non-sensitive fixture you control, use the [typed disposable runner](../../docs/progress/2026-12-22-local-agent-browser.md).
+It returns a fresh observation after each click or fill, scopes tabs to one caller, and reports confirmed download bytes separately from delivery.
+The operator controls the policy and any pause/resume channel. This local prototype does not add remote MCP control, preserve login on resume, or attach to the human Browser app.
+
+## Persistent session profiles and idle stop
+
+The persistent unit reads `CAMOUFOX_PROFILE_NAME` (default `linkedin`, the original profile) to pick a sibling profile under `~/.local/share/camoufox/profiles/`, each with its own snapshot generations. The name is `a-z 0-9 _ -`, up to 32 characters. The session also stops itself once no Browser app viewer has been connected for `CAMOUFOX_IDLE_STOP_SEC` (default 1800; `0` disables). Both are host settings in a unit drop-in (`systemctl --user edit camoufox-vnc.service`), set by the operator, never by an agent. Switching profile requires a stop and start.
 
 ## What an agent must never retrieve or expose
 

@@ -1,6 +1,7 @@
 import { GOOGLE_PROVIDERS, GOOGLE_APP_PROVIDER, isGoogleProvider, normalizeGoogleConfig } from "./google-native-config";
-import { normalizeMcpEndpoint, parseMcpToolAllowlist } from "./mcp-policy";
+import { normalizeCustomValues } from "./custom-values";
 import { ADDITIONAL_PROVIDERS, type AdditionalProviderId } from "./additional-providers";
+import { normalizeConvexDeploymentFields } from "./convex-deployment-key";
 import { CONVEX_DEPLOYMENT_KINDS, CONVEX_LEGACY_PROVIDER_ID, INFRA_PROVIDER_IDS, type ConvexDeploymentKind, type InfraProviderDefinition, type InfraProviderId, type InfraProviderValues } from "./types";
 
 const additional = Object.fromEntries(Object.entries(ADDITIONAL_PROVIDERS).map(([id, value]) => [id, { ...value, fields: value.fields.map(f => ({ ...f })) }])) as Record<AdditionalProviderId, InfraProviderDefinition>;
@@ -25,8 +26,8 @@ const definitions: Record<InfraProviderId, InfraProviderDefinition> = {
     description: "Inspect zones and perform bounded per-record DNS changes; bulk zone writes are intentionally unavailable.",
     feature: true,
     fields: [
-      { key: "apiToken", label: "API token", secret: true, required: true, description: "Cloudflare token scoped to Zone:Read + DNS:Edit for the intended zones." },
-      { key: "zoneId", label: "Zone ID", secret: false, required: false, description: "Optional zone pin. MSO verifies the pinned zone still contains the requested hostname before writing." },
+      { key: "apiToken", label: "API token", secret: true, required: true, description: "Paste the user API token alone, without the Bearer prefix. Scope Zone Read to your zones. Add DNS Edit only for writes." },
+      { key: "zoneId", label: "Zone ID", secret: false, required: false, placeholder: "32 hexadecimal characters", description: "Optional zone pin. MSO verifies the pinned zone still contains the requested hostname before writing." },
       { key: "accountId", label: "Account ID", secret: false, required: false, description: "Optional account identifier for future account-scoped operations." },
     ],
   },
@@ -167,17 +168,13 @@ export function normalizeInfraValues(id: InfraProviderId | string, raw: Record<s
     // Field-level only: normalizeInfraValues sees partial updates (a single
     // rotated key), so cross-field shape coherence belongs to the doctor.
     if (out.deploymentKind !== undefined && !isConvexDeploymentKind(out.deploymentKind)) throw new Error("Convex deploymentKind must be cloud or self-hosted");
-    if (out.deploymentName && !/^[a-z0-9][a-z0-9-]{1,62}$/.test(out.deploymentName)) throw new Error("Invalid deployment name");
+    normalizeConvexDeploymentFields(out);
     if (out.apiUrl) {
       let url: URL; try { url = new URL(out.apiUrl); } catch { throw new Error("Invalid deployment URL"); }
       if (url.username || url.password || url.search || url.hash || (url.protocol !== "https:" && !(url.protocol === "http:" && ["localhost", "127.0.0.1", "[::1]"].includes(url.hostname)))) throw new Error("Invalid deployment URL");
     }
   }
-  if (provider === "mcp") {
-    if (out.endpoint) out.endpoint = normalizeMcpEndpoint(out.endpoint);
-    if (out.accessToken && (out.accessToken.length < 16 || /\s/.test(out.accessToken))) throw new Error("MCP token must be an opaque single-line value");
-    parseMcpToolAllowlist(out.allowedTools);
-  }
+  normalizeCustomValues(provider, out);
   if (provider === "telegram") {
     if (out.botToken && !/^\d{5,16}:[A-Za-z0-9_-]{20,}$/.test(out.botToken)) throw new Error("Telegram bot token format is invalid");
     if (out.webhookSecret && !/^[A-Za-z0-9_-]{1,256}$/.test(out.webhookSecret)) throw new Error("Telegram webhook secret must use only letters, digits, underscore or hyphen");

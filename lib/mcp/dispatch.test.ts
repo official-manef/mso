@@ -1,9 +1,7 @@
 type AuditApiModule = typeof import("@/lib/host/audit-api");
-import { describe, expect, it, vi } from "vitest";
-// The catalog reaches lib/camoufox + lib/managed-apps, which are `server-only`.
-// Next aliases that specifier internally; vitest does not, so stub it — same
-// pattern as lib/managed-apps/manager.test.ts.
-vi.mock("server-only", () => ({}));
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+beforeAll(() => vi.stubEnv("MSO_MCP_CATALOG_MODE", "legacy"));
+afterAll(() => vi.unstubAllEnvs());
 const localSessionMock = vi.hoisted(() => ({ handoffOwnerLocalSession: vi.fn() }));
 vi.mock("@/lib/a2a/local-session", () => localSessionMock);
 
@@ -58,7 +56,6 @@ describe("protocol", () => {
     expect(result._meta.toolset.toolCount).toBe(TOOLS.length);
     expect(result._meta.toolset.hash).toMatch(/^[a-f0-9]{16}$/);
   });
-
 
   it("publishes OpenAI file binding metadata on the upload bridge", async () => {
     const r = await dispatch({ id: 1, method: "tools/list" }, "write");
@@ -151,7 +148,6 @@ describe("tools/list is scope-filtered", () => {
     expect(await names("exec")).toHaveLength(TOOLS.length);
   });
 });
-
 
 describe("local agent request dispatch", () => {
   it("dispatches local_agent_request through the MCP catalog with the conversation-bound session context", async () => {

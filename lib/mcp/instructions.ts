@@ -16,9 +16,20 @@ export const AGENT_BOOTSTRAP_STEPS: readonly AgentBootstrapStep[] = [
   { n: 1, call: "skills_search|skills_read", when: "Learn the map", detail: `Query or read official skill ${AGENT_BOOTSTRAP_SKILL} before expensive mutations.` },
   { n: 2, call: "projects_list", when: "Project unresolved", detail: "Resolve id/path/alias; do not guess across roots." },
   { n: 3, call: "workflow_start", when: "Multi-step work", detail: "Call once; pass exact workflow_id on every later operation. For continuation after a dead/overlong conversation, first use agent_session_resume with project when known; no session id is required." },
-  { n: 4, call: "project_capabilities→project_mcp_tools→project_mcp_call", when: "Project MCP", detail: "Keep discover and call as two tools; never copy project names into the global catalog." },
+  { n: 4, call: "project_capabilities→project_mcp_tools→project_mcp_call", when: "Project MCP", detail: "Use query to narrow discovery. Call an approved exact tool directly when its current schema is known. Clarify ambiguous matches." },
   { n: 5, call: "integration_query→setup/verify→integration_execute", when: "Credentials", detail: "Never put secrets in chat or tool arguments." },
   { n: 6, call: "read_pipeline|bounded reads", when: "Inspect", detail: "Prefer these before exec_run." },
+  { n: 7, call: "bounded infra + confirm", when: "Mutate infra", detail: "Doctor/health first; mutations need confirm." },
+];
+
+/** The same first-call sequence in V3 tool names. `mso_workflow` start returns this. */
+export const V3_BOOTSTRAP_STEPS: readonly AgentBootstrapStep[] = [
+  { n: 1, call: 'mso_skill(action="search"|"read")', when: "Learn the map", detail: `Query or read official skill ${AGENT_BOOTSTRAP_SKILL} before expensive mutations.` },
+  { n: 2, call: 'mso_project(action="list")', when: "Project unresolved", detail: "Resolve id/path/alias; do not guess across roots." },
+  { n: 3, call: 'mso_workflow(action="start")', when: "Multi-step work", detail: 'Call once; pass exact workflow_id on every later operation. For continuation after a dead/overlong conversation, first use mso_session(action="resume") with project when known; no session id is required.' },
+  { n: 4, call: 'mso_project(action="capabilities")→mso_mcp(action="tools")→mso_mcp(action="call")', when: "Project MCP", detail: "Use query to narrow discovery. Call an approved exact tool directly when its current schema is known. Clarify ambiguous matches." },
+  { n: 5, call: 'mso_integration(action="query")→setup/verify→mso_integration(action="execute")', when: "Credentials", detail: "Never put secrets in chat or tool arguments." },
+  { n: 6, call: 'mso_workflow(action="pipeline.read")|bounded reads', when: "Inspect", detail: 'Prefer these before mso_terminal(action="execute").' },
   { n: 7, call: "bounded infra + confirm", when: "Mutate infra", detail: "Doctor/health first; mutations need confirm." },
 ];
 
@@ -31,15 +42,15 @@ export function formatAgentBootstrapSteps(scope: Scope = "exec"): string {
 
 export function workflowOrientation(scope: Scope = "exec") {
   const steps = scope === "read"
-    ? AGENT_BOOTSTRAP_STEPS.filter((step) => step.n !== 3)
-    : AGENT_BOOTSTRAP_STEPS;
+    ? V3_BOOTSTRAP_STEPS.filter((step) => step.n !== 3)
+    : V3_BOOTSTRAP_STEPS;
   return {
     skill: AGENT_BOOTSTRAP_SKILL,
     scope,
     steps,
     finish: scope === "read"
       ? "Read-only tokens cannot start or finish workflows; stay on bounded reads."
-      : "After independent verification call workflow_finish with this exact workflow_id; abandon with workflow_cancel.",
+      : 'After independent verification call mso_workflow(action="finish") with this exact workflow_id; abandon with mso_workflow(action="cancel").',
   };
 }
 
@@ -51,11 +62,27 @@ export function workflowStartPolicy(classification: { risk: string; isolation: s
       : classification.isolation === "optional-worktree"
         ? "Use a short-lived branch/worktree when it reduces current contention."
         : "Direct work is acceptable when scope remains isolated.",
-    repository: "For short repository-wide search/git checks use one narrow exec_run batch; for tests/builds that may exceed 30 seconds use exec_job_start and poll exec_job_status.",
+    repository: 'For short repository-wide search/git checks use one narrow mso_terminal(action="execute") batch; for tests/builds that may exceed 30 seconds use mso_terminal(action="job.start") and poll mso_terminal(action="job.status").',
     progress: "Show only high-level feature/tool badges and outcomes; never private chain-of-thought.",
-    manualUserTest: "When the user reports a manual test result, persist it with project_memory_upsert source=user-manual; a failed manual test outranks an automated healthy assumption.",
-    finish: "Call workflow_finish with this exact workflow id only after independent verification; new HIGH-risk workflows require structured evidence. Use workflow_cancel for an abandoned run.",
+    manualUserTest: 'When the user reports a manual test result, persist it with mso_memory(action="project.upsert") source=user-manual; a failed manual test outranks an automated healthy assumption.',
+    finish: 'Call mso_workflow(action="finish") with this exact workflow id only after independent verification; new HIGH-risk workflows require structured evidence. Use mso_workflow(action="cancel") for an abandoned run.',
   };
+}
+
+export function mcpV3Instructions(scope: Scope, allowedTools?: readonly string[]): string {
+  if (allowedTools) return `Restricted MSO token. Allowed tools: ${allowedTools.join(", ")}.`;
+  const readNote = scope === "read"
+    ? "Read-only token: write and exec actions are disabled."
+    : "Check action scope; use mso_workflow for multi-step isolated changes.";
+  return [
+    "MSO MCP V3 compact catalog.",
+    "Call tools directly with an explicit action: mso_system(action='snapshot') for CPU/RAM/swap/disk/GPU/processes,",
+    "mso_terminal for files/commands/jobs/PTY, mso_project/mso_database/mso_mcp for project work,",
+    "mso_session/mso_agent/mso_a2a for sessions and agents, mso_infra/mso_integration for cloud and services,",
+    "and mso_help(query=...) to inspect any action or arguments on demand.",
+    readNote,
+    "Never put secrets in chat or tool arguments.",
+  ].join(" ");
 }
 
 export function mcpInstructions(scope: Scope, profile: McpToolProfile = "full", allowedTools?: readonly string[]): string {

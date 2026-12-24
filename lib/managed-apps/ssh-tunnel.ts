@@ -1,16 +1,18 @@
-import "server-only";
 import { spawn, type ChildProcess } from "node:child_process";
 import { promises as fs } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import type { SshTunnelRecord, SshTunnelSnapshot, SshTunnelView } from "@/lib/contracts/remote-connect";
+import { childEnv } from "@/lib/host/child-env";
 import { redact } from "./redact";
 import { commandExists } from "./runner";
+import { buildSshTunnelArgv, resolveSshKey, SAFE_HOST, SAFE_USER } from "./ssh-tunnel-argv";
+
+export { buildSshTunnelArgv } from "./ssh-tunnel-argv";
 
 const SAFE_ID = /^[a-z0-9][a-z0-9-]{0,63}$/;
-const SAFE_USER = /^[a-zA-Z0-9._-]{1,64}$/;
-const SAFE_HOST = /^[a-zA-Z0-9][a-zA-Z0-9._:-]{0,252}$/;
 const MAX_TUNNELS = 16;
+const STOP_GRACE_MS = 3_000;
 
 interface RunningTunnel {
   child: ChildProcess;
@@ -19,6 +21,17 @@ interface RunningTunnel {
 }
 
 const activeTunnels = new Map<string, RunningTunnel>();
+const isAlive = ({ child, error }: RunningTunnel): boolean =>
+  child.exitCode === null && child.signalCode === null && !child.killed && !(error && !child.pid);
+
+/** One mutation at a time: overlapping starts orphan the first ssh, overlapping
+ *  saves drop a record. */
+let mutations: Promise<unknown> = Promise.resolve();
+function exclusive<T>(task: () => Promise<T>): Promise<T> {
+  const next = mutations.then(task, task);
+  mutations = next.catch(() => undefined);
+  return next;
+}
 
 export function tunnelStorePath(): string {
   const custom = process.env.MSO_REMOTE_TUNNELS_FILE?.trim();
@@ -32,60 +45,32 @@ function validPort(value: unknown, min: number, max: number): number {
   return num;
 }
 
-function resolveSshKey(raw: string | undefined): string | undefined {
-  const trimmed = raw?.trim();
-  if (!trimmed) return undefined;
-  if (trimmed.includes("\0") || /[\r\n]/.test(trimmed)) throw new Error("Invalid SSH key path");
-  const sshDir = path.resolve(path.join(os.homedir(), ".ssh"));
-  const expanded = trimmed.startsWith("~/") ? path.join(os.homedir(), trimmed.slice(2)) : path.resolve(sshDir, trimmed);
-  const resolved = path.resolve(expanded);
-  if (resolved !== sshDir && !resolved.startsWith(`${sshDir}${path.sep}`)) {
-    throw new Error("SSH key file must live inside ~/.ssh");
-  }
-  return resolved;
-}
-
-export function buildSshTunnelArgv(record: SshTunnelRecord): string[] {
-  const resolvedKey = resolveSshKey(record.identityFile);
-  return [
-    "-N",
-    "-o", "BatchMode=yes",
-    "-o", "ExitOnForwardFailure=yes",
-    "-o", "ServerAliveInterval=30",
-    "-o", "ServerAliveCountMax=3",
-    "-o", "ConnectTimeout=10",
-    "-o", "StrictHostKeyChecking=accept-new",
-    "-L", `127.0.0.1:${record.localPort}:127.0.0.1:${record.remotePort}`,
-    "-p", String(record.sshPort),
-    ...(resolvedKey ? ["-i", resolvedKey] : []),
-    `${record.sshUser}@${record.sshHost}`,
-  ];
-}
-
 async function readRecords(): Promise<SshTunnelRecord[]> {
+  let raw: string;
   try {
-    // `turbopackIgnore` is load-bearing: the store path is env-overridable, so
-    // Turbopack cannot resolve it and would trace the whole project (which the
-    // release gate treats as a build warning = failure).
-    const raw = await fs.readFile(/* turbopackIgnore: true */ tunnelStorePath(), "utf8");
-    const parsed: unknown = JSON.parse(raw);
-    return Array.isArray(parsed) ? (parsed as SshTunnelRecord[]) : [];
-  } catch {
-    return [];
+    raw = await fs.readFile(tunnelStorePath(), "utf8");
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return [];
+    throw error;
   }
+  // Fail loud: an unreadable store read as "empty" was overwritten by the next save.
+  let parsed: unknown;
+  try { parsed = JSON.parse(raw); } catch { parsed = null; }
+  if (!Array.isArray(parsed)) throw new Error("The SSH tunnel store is damaged; repair or move remote-tunnels.json before changing tunnels");
+  return parsed as SshTunnelRecord[];
 }
 
 async function writeRecords(records: SshTunnelRecord[]): Promise<void> {
   const file = tunnelStorePath();
-  await fs.mkdir(/* turbopackIgnore: true */ path.dirname(file), { recursive: true, mode: 0o700 });
+  await fs.mkdir(path.dirname(file), { recursive: true, mode: 0o700 });
   const temp = `${file}.tmp.${process.pid}.${Date.now()}`;
-  await fs.writeFile(/* turbopackIgnore: true */ temp, `${JSON.stringify(records, null, 2)}\n`, { mode: 0o600 });
-  await fs.rename(/* turbopackIgnore: true */ temp, file);
+  await fs.writeFile(temp, `${JSON.stringify(records, null, 2)}\n`, { mode: 0o600 });
+  await fs.rename(temp, file);
 }
 
 function toView(record: SshTunnelRecord): SshTunnelView {
   const running = activeTunnels.get(record.id);
-  const alive = Boolean(running && running.child.exitCode === null && !running.child.killed);
+  const alive = Boolean(running && isAlive(running));
   return {
     ...record,
     active: alive,
@@ -104,7 +89,7 @@ export async function listSshTunnels(): Promise<SshTunnelSnapshot> {
   };
 }
 
-export async function saveSshTunnel(input: {
+export interface SaveSshTunnelInput {
   id: string;
   appId: string;
   title: string;
@@ -114,7 +99,13 @@ export async function saveSshTunnel(input: {
   remotePort: number;
   localPort: number;
   identityFile?: string;
-}): Promise<SshTunnelView> {
+}
+
+export const saveSshTunnel = (input: SaveSshTunnelInput): Promise<SshTunnelView> => exclusive(() => save(input));
+export const startSshTunnel = (id: string): Promise<SshTunnelView> => exclusive(() => start(id));
+export const stopSshTunnel = (id: string): Promise<SshTunnelView | null> => exclusive(() => stop(id));
+
+async function save(input: SaveSshTunnelInput): Promise<SshTunnelView> {
   const id = input.id.trim().toLowerCase();
   const appId = input.appId.trim().toLowerCase();
   const title = input.title.trim();
@@ -150,44 +141,60 @@ export async function saveSshTunnel(input: {
   };
   const next = existing ? records.map((r) => (r.id === id ? nextRecord : r)) : [...records, nextRecord];
   await writeRecords(next);
+  // The running ssh still forwards the OLD ports, so an edited one is stopped.
+  if (existing && buildSshTunnelArgv(existing).join("\0") !== buildSshTunnelArgv(nextRecord).join("\0")) await terminate(id);
   return toView(nextRecord);
 }
 
-export async function startSshTunnel(id: string): Promise<SshTunnelView> {
+async function start(id: string): Promise<SshTunnelView> {
   if (!SAFE_ID.test(id)) throw new Error("Invalid tunnel ID");
   const records = await readRecords();
   const record = records.find((r) => r.id === id);
   if (!record) throw new Error("Tunnel not found");
   if (!(await commandExists("ssh"))) throw new Error("OpenSSH client is not available on this host");
-  await stopSshTunnel(id);
+  await terminate(id);
 
   const argv = buildSshTunnelArgv(record);
-  const child = spawn("ssh", argv, { stdio: ["ignore", "ignore", "pipe"] });
+  const child = spawn("ssh", argv, {
+    stdio: ["ignore", "ignore", "pipe"],
+    env: childEnv() as NodeJS.ProcessEnv,
+  });
   const entry: RunningTunnel = { child, pid: child.pid ?? 0, error: null };
   activeTunnels.set(id, entry);
   child.stderr?.on("data", (chunk: Buffer) => {
     const line = redact(chunk.toString("utf8").trim());
     if (line) entry.error = line.slice(0, 240);
   });
+  // Unhandled, a failed spawn's 'error' event would take the whole cockpit down.
+  child.once("error", (error) => { entry.error = redact(error.message).slice(0, 240); });
   child.once("exit", (code) => {
     if (code && code !== 0 && !entry.error) entry.error = `ssh exited with code ${code}`;
   });
   return toView(record);
 }
 
-export async function stopSshTunnel(id: string): Promise<SshTunnelView | null> {
+/** Waits for the exit so a restart does not race the old process for its port. */
+async function terminate(id: string): Promise<void> {
   const running = activeTunnels.get(id);
-  if (running) {
+  if (!running) return;
+  activeTunnels.delete(id);
+  if (!isAlive(running) || !running.child.pid) return;
+  await new Promise<void>((resolve) => {
+    const force = setTimeout(() => { running.child.kill("SIGKILL"); resolve(); }, STOP_GRACE_MS);
+    running.child.once("exit", () => { clearTimeout(force); resolve(); });
     running.child.kill("SIGTERM");
-    activeTunnels.delete(id);
-  }
+  });
+}
+
+async function stop(id: string): Promise<SshTunnelView | null> {
+  await terminate(id);
   const records = await readRecords();
   const record = records.find((r) => r.id === id);
   return record ? toView(record) : null;
 }
 
-export async function deleteSshTunnel(id: string): Promise<void> {
-  await stopSshTunnel(id);
+export const deleteSshTunnel = (id: string): Promise<void> => exclusive(async () => {
+  await terminate(id);
   const records = await readRecords();
   await writeRecords(records.filter((r) => r.id !== id));
-}
+});

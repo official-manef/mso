@@ -1,9 +1,5 @@
 type AuditApiModule = typeof import("@/lib/host/audit-api");
 import { beforeEach, describe, expect, it, vi } from "vitest";
-// The catalog reaches lib/camoufox + lib/managed-apps, which are `server-only`.
-// Next aliases that specifier internally; vitest does not, so stub it — same
-// pattern as lib/managed-apps/manager.test.ts.
-vi.mock("server-only", () => ({}));
 const localSessionMock = vi.hoisted(() => ({ handoffOwnerLocalSession: vi.fn() }));
 vi.mock("@/lib/a2a/local-session", () => localSessionMock);
 
@@ -42,10 +38,14 @@ describe("tools/call enforces scope even when the tool was never listed", () => 
     expect((await dispatch(call("rm_rf_slash"), "exec")).error).toMatchObject({ code: -32602 });
   });
 
+  it.each([[["a"]], ["text"], [7], [true]])("rejects arguments that are not an object: %j", async (args) => {
+    const r = await dispatch({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "mso_help", arguments: args as never } }, "read");
+    expect(r.error).toMatchObject({ code: -32602, message: "tool arguments must be an object" });
+  });
+
   it("rejects a call missing a required argument before running anything", async () => {
     expect((await dispatch(call("fs_read", {}), "read")).error).toMatchObject({ code: -32602 });
   });
-
 
   it("records missing required arguments as invalid_args inside the exact workflow", async () => {
     const actor = "mcp:invalid-args";
@@ -160,15 +160,17 @@ describe("catalog hygiene", () => {
 });
 
 describe("audit trail", () => {
-  beforeEach(() => {
-    audited.length = 0;
-  });
+  beforeEach(() => { audited.length = 0; });
 
   it("records a scope refusal — a read token reaching for exec IS the injection signal", async () => {
     await dispatch(call("exec_run", { command: "id" }), "read", "mcp:abc123");
-    expect(audited).toEqual([
-      expect.objectContaining({ action: "mcp.denied", actor: "mcp:abc123", target: "exec_run", ok: false }),
-    ]);
+    expect(audited).toEqual([expect.objectContaining({ action: "mcp.denied", actor: "mcp:abc123", target: "exec_run", ok: false })]);
+  });
+
+  it("rejects and audits hidden ChatGPT-profile tools at call time", async () => {
+    const res = await dispatch(call("workflow_status", {}), "exec", "mcp:chatgpt123", { principal: "mcp-client:chatgpt", toolProfile: "chatgpt" });
+    expect(res.error).toMatchObject({ code: -32602 });
+    expect(audited).toEqual([expect.objectContaining({ action: "mcp.denied", actor: "mcp:chatgpt123", target: "workflow_status", ok: false, detail: "profile chatgpt" })]);
   });
 
   it("records a failed write with its target, so a blocked path is visible", async () => {

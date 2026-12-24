@@ -1,14 +1,19 @@
+import { isDeepStrictEqual } from "node:util";
 import { TenantDenied } from "@/lib/tenancy/authority";
 import { tenantCredentialFields } from "@/lib/tenancy/credentials";
 import { authorizeMcpTenantGrant } from "@/lib/tenancy/runtime";
 import type { TenantCredentialBinding } from "@/lib/tenancy/types";
+import { liveApproval, sessionLimits } from "./session-approval";
 import { sha256hex } from "./pkce";
 import type { Scope } from "./scope";
 import type { McpToolProfile } from "./tool-contract";
 import {
   commitMcpStore as write,
+  flushTokenTouches,
+  getPendingLastUsed,
   mutateMcpStore as mutate,
   readMcpStore as read,
+  recordTokenTouch,
   sweepMcpStore as sweep,
 } from "./store-state";
 import type { McpCode, McpRefreshToken, McpToken } from "./store-types";
@@ -21,7 +26,6 @@ export const TOKEN_TTL_MS = 90 * 24 * 60 * 60 * 1000;
 export const OAUTH_ACCESS_TOKEN_TTL_MS = 60 * 60 * 1000;
 export const REFRESH_TOKEN_TTL_MS = 90 * 24 * 60 * 60 * 1000;
 export class OAuthRefreshRateLimit extends Error {}
-
 
 export function storeCode(code: string, rec: McpCode): Promise<void> {
   const captured = structuredClone(rec), tenant = tenantCredentialFields(captured);
@@ -162,20 +166,25 @@ export function rotateOAuthGrant(input: {
 export async function validateToken(token: string): Promise<(McpToken & { hash: string }) | null> {
   if (!token) return null;
   const hash = sha256hex(token);
-  const rec = (await read()).tokens[hash];
+  const store = await read(), rec = store.tokens[hash];
   if (!rec || rec.revokedAt) return null;
   if (rec.expiresAt > 0 && rec.expiresAt < Date.now()) return null;
-  try { return { ...rec, ...tenantCredentialFields(rec), hash }; } catch { return null; }
+  if (rec.sessionApprovalId !== undefined) {
+    const approval = await liveApproval(store, rec);
+    if (!approval || rec.grantId !== rec.sessionApprovalId || rec.expiresAt !== approval.expiresAt) return null;
+    const expected = sessionLimits(approval.project);
+    if (!isDeepStrictEqual(rec.allowedTools, expected.allowedTools) ||
+        !isDeepStrictEqual(rec.toolArgumentConstraints, expected.toolArgumentConstraints)) return null;
+  }
+  const pendingUsed = getPendingLastUsed(hash);
+  const lastUsedAt = pendingUsed ? Math.max(rec.lastUsedAt ?? 0, pendingUsed) : rec.lastUsedAt;
+  try { return { ...rec, ...(lastUsedAt !== undefined ? { lastUsedAt } : {}), ...tenantCredentialFields(rec), hash }; } catch { return null; }
 }
 
 export function touchToken(hash: string): Promise<void> {
-  return mutate(async () => {
-    const store = await read();
-    const rec = store.tokens[hash];
-    if (!rec) return;
-    rec.lastUsedAt = Date.now();
-    await write(store);
-  });
+  recordTokenTouch(hash);
+  return Promise.resolve();
 }
 
+export { flushTokenTouches };
 export { listTokens, mintPatToken, revokeAllTokens, revokeToken } from "./store-token-admin";

@@ -1,6 +1,6 @@
-// SSOT for wallpaper keys. The visual `.wp-<key>` gradients live in
-// app/globals.css (the CSS truth). There is NO user-facing preset picker any
-// more — color/identity comes from the theme presets (lib/appearance/presets);
+// SSOT for wallpaper keys. Shell wallpaper backdrops resolve in the Svelte
+// frontend (`frontend/svelte/src/lib/shell/wallpaper-store.ts`). Color/identity
+// comes from the Svelte theme presets (`frontend/svelte/src/lib/settings/theme-presets.ts`);
 // the wallpaper is either "auto" (each shell's native backdrop, the keys below)
 // or a custom image via the image picker. Legacy stored keys (dusk/mist/noir/…)
 // are coerced to "auto" by normalizeWallpaper on every hydrate path.
@@ -15,15 +15,12 @@ export function normalizeWallpaper(value: unknown): Wallpaper {
   return SHELL_KEYS.includes(value as Wallpaper) ? (value as Wallpaper) : "auto";
 }
 
-/** The globals.css class that paints a wallpaper key. */
+/** CSS class identifier for a wallpaper key. */
 export const wallpaperClass = (key: Wallpaper): string => `wp-${key}`;
 
 // ── Live (interactive) wallpaper ────────────────────────────────────────────
-// Two sources: a code-registered TSX component (picked by id from the appshell
-// wallpaper registry) or user-pasted HTML (rendered by the shell in a SANDBOXED
-// iframe — allow-scripts only, opaque origin, no cookies/parent access).
-// Structurally identical to appshell's LiveWallpaperValue so the capability
-// adapter passes it straight through without lib/ importing the framework.
+// Keep the legacy wire format for existing preferences. The Svelte shell
+// renders only allowlisted effect IDs and never executes stored HTML.
 export type LiveWallpaper =
   | { kind: "component"; id: string; interactive?: boolean }
   | { kind: "html"; html: string; interactive?: boolean };

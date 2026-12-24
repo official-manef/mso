@@ -1,9 +1,11 @@
 import { StringDecoder } from "node:string_decoder";
 import type { Rpc } from "./project-mcp-wire";
+import { connectionIdentity } from "./project-mcp-cache";
 import { withHttp } from "./project-mcp-http";
 import { projectMcpAuthorization } from "./project-mcp-auth";
 import { spawn, type ChildProcessWithoutNullStreams } from "node:child_process";
 import { childEnv } from "./child-env";
+import { ignoreClosedStdin, killProjectChild, PROJECT_CHILD_GROUP } from "./project-process";
 import { resolveManagedSc } from "./sc-managed";
 import { managedScCall, managedScTools } from "./sc-consumer";
 import type { ProjectMcpServer } from "./project-mcp-config";
@@ -35,18 +37,17 @@ function rpcError(message: Rpc): Error | null {
 
 async function withStdio<T>(server: Extract<ProjectMcpServer, { transport: "stdio" }>, work: (rpc: (method: string, params?: unknown) => Promise<Rpc>, notify: (method: string, params?: unknown) => void) => Promise<T>): Promise<T> {
   return await new Promise<T>((resolve, reject) => {
-    const child = spawn(resolveProjectMcpExecutable(server.command), server.args, { cwd: server.cwd, env: resolveConfigEnv(server) as unknown as NodeJS.ProcessEnv, shell: false, stdio: ["pipe", "pipe", "pipe"] }) as ChildProcessWithoutNullStreams;
+    const child = spawn(resolveProjectMcpExecutable(server.command), server.args, { cwd: server.cwd, env: resolveConfigEnv(server) as unknown as NodeJS.ProcessEnv, ...PROJECT_CHILD_GROUP }) as ChildProcessWithoutNullStreams;
+    ignoreClosedStdin(child);
     const decoder = new StringDecoder("utf8");
     let nextId = 1, buffer = "", bytes = 0, stderr = "", done = false;
     const pending = new Map<number, { resolve: (v: Rpc) => void; reject: (e: Error) => void }>();
     const finish = (error?: Error, value?: T) => {
       if (done) return; done = true; clearTimeout(timer);
       child.stdin.end();
-      if (child.exitCode === null && child.signalCode === null) {
-        child.kill("SIGTERM");
-        const force = setTimeout(() => { if (child.exitCode === null && child.signalCode === null) child.kill("SIGKILL"); }, 1000);
-        force.unref();
-      }
+      // Everything the server started belongs to this one session.
+      killProjectChild(child, "SIGTERM");
+      setTimeout(() => killProjectChild(child, "SIGKILL"), 1000).unref();
       for (const p of pending.values()) p.reject(error ?? new Error("project MCP session closed")); pending.clear();
       error ? reject(error) : resolve(value as T);
     };
@@ -92,20 +93,38 @@ async function withStdio<T>(server: Extract<ProjectMcpServer, { transport: "stdi
   });
 }
 
-export async function withProjectMcpServer<T>(server: ProjectMcpServer, work: (rpc: (method: string, params?: unknown) => Promise<Rpc>) => Promise<T>): Promise<T> {
-  if (server.transport === "plugin") return withProjectMcpServer(await resolveManagedSc(server), work);
+export async function withProjectMcpServer<T>(server: ProjectMcpServer, work: (rpc: (method: string, params?: unknown) => Promise<Rpc>) => Promise<T>,
+  options: { identity?: string; refresh?: boolean; toolName?: string; liveAuthorization?: () => Promise<void> } = {}): Promise<T> {
+  if (server.transport === "plugin") return withProjectMcpServer(await resolveManagedSc(server), work,
+    { toolName: options.toolName, liveAuthorization: options.liveAuthorization });
   const auth = await projectMcpAuthorization(server);
-  const guarded = async (rpc: (method: string, params?: unknown) => Promise<Rpc>) => work(async (method, params) => {
-    if (method === "tools/call" && auth.allowed && !auth.allowed.includes(String((params as { name?: string })?.name))) throw new Error("project MCP tool is not allowed by this connection");
-    // Re-resolve at each RPC: removing or changing the named connection takes effect now.
+  let live = auth;
+  const identity = connectionIdentity(auth.identity, auth.allowed);
+  const changed = () => new Error("project MCP connection changed; rediscover before continuing");
+  if (options.identity && options.identity !== identity) throw changed();
+  const checkTool = (name: string) => {
+    if (auth.allowed && !auth.allowed.includes(name)) throw new Error("project MCP tool is not allowed by this connection");
+  };
+  // Refuse before sending even the handshake. The RPC still checks the actual tool.
+  if (options.toolName) checkTool(options.toolName);
+  const recheck = async () => {
+    await options.liveAuthorization?.();
     const current = await projectMcpAuthorization(server);
-    if (JSON.stringify(current.server.headers) !== JSON.stringify(auth.server.headers) || JSON.stringify(current.allowed) !== JSON.stringify(auth.allowed)) throw new Error("project MCP connection changed; rediscover before continuing");
+    if (connectionIdentity(current.identity, current.allowed) !== identity) throw changed();
+    // A sign-in can renew its token between two requests; the rest of this session must send the new one.
+    if (auth.server.transport === "http" && current.server.transport === "http") Object.assign(auth.server.headers, current.server.headers);
+    live = current;
+  };
+  const guarded = async (rpc: (method: string, params?: unknown) => Promise<Rpc>) => work(async (method, params) => {
+    if (method === "tools/call") checkTool(String((params as { name?: string })?.name));
+    // Re-resolve at each RPC: removing or changing the named connection takes effect now.
+    await recheck();
     if (server.consumer === "mso" && method === "tools/call") {
       const call = params as { name?: unknown; arguments?: unknown };
       const managed = await managedScCall(String(call?.name), call?.arguments ?? {});
       if (managed.handled) return { jsonrpc: "2.0", result: managed.result } as Rpc;
     }
-    const row = auth.redact(await rpc(method, params)) as Rpc;
+    const row = live.redact(await rpc(method, params)) as Rpc;
     if (server.consumer === "mso" && method === "tools/list" && row.result && typeof row.result === "object") {
       const result = row.result as { tools?: ProjectMcpTool[] };
       if (Array.isArray(result.tools)) result.tools = managedScTools(result.tools);
@@ -117,6 +136,6 @@ export async function withProjectMcpServer<T>(server: ProjectMcpServer, work: (r
     return row;
   });
   if (auth.server.transport === "plugin") throw new Error("unresolved managed plugin");
-  try { return await (auth.server.transport === "stdio" ? withStdio(auth.server, (rpc) => guarded(rpc)) : withHttp(auth.server, guarded)); }
-  catch (error) { throw new Error(String(auth.redact(error instanceof Error ? error.message : "project MCP request failed"))); }
+  try { return await (auth.server.transport === "stdio" ? withStdio(auth.server, (rpc) => guarded(rpc)) : withHttp(auth.server, guarded, { identity, refresh: options.refresh, recheck })); }
+  catch (error) { throw new Error(String(live.redact(error instanceof Error ? error.message : "project MCP request failed"))); }
 }

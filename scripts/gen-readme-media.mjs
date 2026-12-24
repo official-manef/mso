@@ -1,84 +1,142 @@
 #!/usr/bin/env node
-// Regenerate the README demo (docs/media/demo.gif) against a LIVE mso instance,
-// so the recording tracks the current UI.
-//
-//   OS_MEDIA_DEVICE=<approved-device-id> node scripts/gen-readme-media.mjs
-//
-// Requires: the server running (default http://127.0.0.1:4005), an APPROVED device
-// id (Settings → Account → Devices, or scripts/approve-device.js --list), OS_SESSION_SECRET in
-// .env.local, the Playwright install under os-browser/, and ffmpeg (for the gif).
-//
-// It also shot docs/media/hero-desktop.png until 2026-07-30. README.md:42 has rendered
-// docs/media/mso-hero.webp since, so that was 1.2 MB nothing referenced. openApp() and
-// the throwaway ~/readme-showcase folder went with it: both existed only to make the
-// file grid in that one screenshot read clean. The gif never opens Files.
-import crypto from "node:crypto";
-import fs from "node:fs";
-import os from "node:os";
-import path from "node:path";
-import { execFileSync } from "node:child_process";
+// Run MSO_DEMO_MODE=1 bun run dev in another terminal, then node scripts/gen-readme-media.mjs.
+import { writeFile } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
-import { chromium } from "../os-browser/node_modules/playwright/index.mjs";
+import path from "node:path";
+import assert from "node:assert/strict";
+import sharp from "sharp";
+import { launchChromium } from "../frontend/svelte/tests/_browser-launch.mjs";
 
-const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), "..");
-const OUT = path.join(ROOT, "docs", "media");
-const TMP = path.join(os.tmpdir(), "mso-media");
-const BASE = process.env.OS_MEDIA_BASE || "http://127.0.0.1:4005";
-const DEVICE = process.env.OS_MEDIA_DEVICE;
-if (!DEVICE) throw new Error("set OS_MEDIA_DEVICE=<approved-device-id> (scripts/approve-device.js --list)");
-
-const secret = fs
-  .readFileSync(path.join(ROOT, ".env.local"), "utf8")
-  .match(/^OS_SESSION_SECRET=(.+)$/m)?.[1]
-  ?.trim()
-  .replace(/^["']|["']$/g, "");
-if (!secret) throw new Error("OS_SESSION_SECRET not found in .env.local");
-
-// Signed session cookie (same HMAC scheme as lib/auth) so Playwright is logged in.
-const now = Date.now();
-const enc = Buffer.from(JSON.stringify({ issued_at: now, expires_at: now + 3600e3, device_id: DEVICE })).toString("base64url");
-const sig = Buffer.from(crypto.createHmac("sha256", secret).update(enc).digest()).toString("base64url");
-const host = new URL(BASE).hostname;
-const cookie = { name: "session", value: `${enc}.${sig}`, domain: host, path: "/" };
-const seed = () => {
-  localStorage.setItem("sv:shell", JSON.stringify({ desktop: "macos", mobile: "ios" }));
-  localStorage.setItem("mso:tweaks", JSON.stringify({ theme: "dark" }));
-};
-
-const wait = (p, ms) => p.waitForTimeout(ms);
-
-async function main() {
-  fs.mkdirSync(OUT, { recursive: true });
-  fs.mkdirSync(TMP, { recursive: true });
-  const b = await chromium.launch();
-  try {
-    // ── demo.gif: Spotlight (⌘K) → System Monitor (recorded → ffmpeg) ──
-    {
-      const c = await b.newContext({ viewport: { width: 1280, height: 800 }, colorScheme: "dark", recordVideo: { dir: TMP, size: { width: 1280, height: 800 } } });
-      await c.addCookies([cookie]);
-      await c.addInitScript(seed);
-      const p = await c.newPage();
-      await p.goto(BASE + "/", { waitUntil: "domcontentloaded", timeout: 40000 });
-      await wait(p, 3500);
-      await p.keyboard.press("Meta+k"); // Spotlight
-      await wait(p, 900);
-      for (const ch of "monitor") { await p.keyboard.type(ch); await wait(p, 130); }
-      await wait(p, 900);
-      await p.keyboard.press("Enter");
-      await wait(p, 2600);
-      const video = p.video();
-      await p.close();
-      await c.close();
-      const webm = await video.path();
-      // webm → compact gif: skip the blank page-load, cap length, palette for quality.
-      execFileSync("ffmpeg", ["-y", "-ss", "2.5", "-t", "6", "-i", webm, "-vf",
-        "fps=10,scale=620:-1:flags=lanczos,split[s0][s1];[s0]palettegen=max_colors=64[p];[s1][p]paletteuse=dither=bayer:bayer_scale=3",
-        path.join(OUT, "demo.gif")], { stdio: "ignore" });
-      fs.rmSync(webm, { force: true });
-      console.log("✓ demo.gif");
-    }
-  } finally {
-    await b.close();
-  }
+const out = fileURLToPath(new URL("../docs/media/", import.meta.url));
+const base = new URL(process.env.OS_MEDIA_BASE || "http://127.0.0.1:3000");
+assert.ok(["127.0.0.1", "localhost", "[::1]"].includes(base.hostname), "Use a loopback demo");
+const browser = await launchChromium();
+const frames = [];
+const delays = [];
+const errors = [];
+async function demo(width, height, colorScheme = "dark") {
+  const page = await browser.newPage({ viewport: { width, height }, colorScheme, reducedMotion: "reduce" });
+  page.setDefaultTimeout(15000);
+  page.on("pageerror", error => errors.push(error.message));
+  await page.route("**/*", route => {
+    const url = new URL(route.request().url());
+    return url.origin === base.origin && !url.pathname.startsWith("/api/") ? route.continue() : route.abort();
+  });
+  await page.goto(new URL("/?demo=1", base).href, { waitUntil: "domcontentloaded" });
+  await page.locator('.workspace[data-build-mode="demo"] [data-app-icon="files"]').first().waitFor();
+  await page.locator(".demo-banner").waitFor();
+  return page;
 }
-main().then(() => console.log("done"));
+
+async function snapshot(page) {
+  await page.evaluate(async () => {
+    await document.fonts.ready;
+    await Promise.all([...document.querySelectorAll("[data-app-icon] img")].filter(img => img.offsetWidth).map(img => img.decode()));
+  });
+  return page.screenshot({ animations: "disabled" });
+}
+
+async function openApp(page, app, ready) {
+  // Use the same deep-link handler as Back and Forward, retaining the offline session.
+  await page.evaluate(id => {
+    history.pushState({}, "", "/" + id);
+    dispatchEvent(new PopStateEvent("popstate"));
+  }, app);
+  const win = page.locator(`[data-win-app="${app}"]`).first();
+  await win.locator(ready).first().waitFor();
+}
+
+async function encode(frames, delay) {
+  return sharp(frames, { join: { animated: true } })
+    .gif({ delay, loop: 0, effort: 7, dither: 0.35 }).toBuffer();
+}
+
+try {
+  const page = await demo(1440, 920);
+  const frame = async ms => {
+    frames.push(await sharp(await snapshot(page)).resize(900).png().toBuffer());
+    delays.push(ms);
+  };
+  const change = async shell => {
+    await page.locator('[aria-label="Shell chrome"]').first().selectOption(shell);
+    await page.locator(`.workspace[data-chrome="${shell}"] .app-dock`).waitFor();
+  };
+  await page.locator(".app-dock").waitFor();
+  const desktop = await snapshot(page);
+  await frame(1500);
+  const files = page.locator('.desktop-icon-tile[data-app="files"]');
+  await files.hover();
+  await frame(350);
+  await files.dblclick();
+  const projects = page.locator('[data-entry-open="projects"]').first();
+  await projects.waitFor();
+  await frame(1400);
+  await projects.click();
+  await page.locator('[data-entry-open="mso-status.md"]').first().waitFor();
+  await frame(1400);
+  await openApp(page, "assistant", ".assistant-shell textarea");
+  await frame(2200);
+  await page.locator('[data-win-app="assistant"] .win-close').click();
+  await openApp(page, "settings", '[data-settings-section="mcp"]');
+  await frame(2000);
+  await openApp(page, "integrations", ".int-console");
+  await page.getByText("Stripe", { exact: true }).first().waitFor();
+  await frame(2000);
+  await openApp(page, "workflows", 'text="Host Health Check"');
+  await frame(2200);
+  for (const app of ["workflows", "integrations", "settings"]) {
+    await page.locator(`[data-win-app="${app}"] button[aria-label^="Close "]`).first().click();
+  }
+  await change("windows");
+  await page.locator('[data-entry-open="mso-status.md"]').first().waitFor();
+  await frame(1600);
+  await page.getByRole("button", { name: "Close Files", exact: true }).click();
+  await page.locator("[data-window]").first().waitFor({ state: "detached" });
+  await frame(1200);
+  await page.getByRole("button", { name: "Start", exact: true }).click();
+  await page.getByRole("dialog", { name: "Start menu" }).waitFor();
+  await frame(1800);
+
+  const devices = await Promise.all([demo(414, 896, "light"), demo(414, 896, "dark")]);
+  for (const [index, shell] of ["ios", "android"].entries()) {
+    const mobile = devices[index];
+    await mobile.locator('select[aria-label="Shell chrome"]').first().selectOption(shell, { force: true });
+    await mobile.locator(`.workspace[data-chrome="${shell}"] [data-app-icon="files"]`).first().waitFor();
+  }
+  const phones = await Promise.all(devices.map(snapshot));
+  const mobileFrames = [];
+  const capturePair = async () => {
+    const inputs = await Promise.all(devices.map(snapshot));
+    const pair = sharp({ create: { width: 844, height: 896, channels: 3, background: "#12141b" } });
+    mobileFrames.push(await pair.composite(inputs.map((input, i) => ({ input, left: 430 * i, top: 0 }))).png().toBuffer());
+  };
+  const both = action => Promise.all(devices.map(action));
+  const projectsButton = '[data-entry-open="projects"]';
+  await capturePair();
+  await both(p => openApp(p, "files", projectsButton));
+  await capturePair();
+  await both(async p => {
+    await p.locator(projectsButton).first().click();
+    await p.locator('[data-entry-open="mso-status.md"]').first().waitFor();
+  });
+  await capturePair();
+  await both(p => openApp(p, "settings", '[data-settings-section="mcp"]'));
+  await capturePair();
+  await both(p => openApp(p, "integrations", ".int-console"));
+  await both(p => p.getByText("Stripe", { exact: true }).first().waitFor());
+  await capturePair();
+  await both(p => openApp(p, "assistant", ".assistant-shell textarea"));
+  await capturePair();
+  assert.deepEqual(errors, []);
+  const gif = await encode(frames, delays);
+  const mobileGif = await encode(mobileFrames, [1800, 1800, 1500, 2200, 2300, 2600]);
+  await writeFile(path.join(out, "mobile.gif"), mobileGif);
+  await sharp({ create: { width: 2324, height: 920, channels: 3, background: "#12141b" } })
+    .composite([{ input: desktop, left: 0, top: 0 }, { input: phones[0], left: 1460, top: 12 },
+      { input: phones[1], left: 1890, top: 12 }])
+    .webp({ quality: 86 }).toFile(path.join(out, "mso-hero.webp"));
+  await writeFile(path.join(out, "demo.gif"), gif);
+  console.log(`Captured ${frames.length} frames and two phone layouts in offline demo mode`);
+} finally {
+  await browser.close();
+}

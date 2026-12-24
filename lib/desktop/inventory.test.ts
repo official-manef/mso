@@ -2,8 +2,6 @@
 // runner, and the assertions are about the ARGV that would have been spawned.
 import { describe, expect, it, vi } from "vitest";
 
-vi.mock("server-only", () => ({}));
-
 const { listDesktopContainers, parseContainerLine } = await import("./inventory");
 
 const ID = "a1b2c3d4e5f6";
@@ -103,6 +101,11 @@ describe("parseContainerLine", () => {
       status: "Up 1 minute",
       ports: "6081/tcp",
     });
+  });
+
+  it("restores bot and user labels from Docker's label string", () => {
+    const Labels = "grokbot.desktop=1,grokbot.bot=b7,grokbot.user=manef,com.example.token=private";
+    expect(parseContainerLine(JSON.stringify({ ID, Labels }))?.labels).toEqual({ user: "manef", bot: "b7" });
   });
 
   it("strips the leading slash docker puts on a name", () => {

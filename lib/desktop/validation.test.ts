@@ -2,9 +2,7 @@
 // is no input that turns that into running somebody's command. Every case below
 // fails if a caller string reaches an argv, so the injection proofs are the point of
 // the file rather than an extra.
-import { describe, expect, it, vi } from "vitest";
-
-vi.mock("server-only", () => ({}));
+import { describe, expect, it } from "vitest";
 
 const { parseContainerId, parseScreen, parseLifecycleAction, parseLogLines } = await import("./contracts");
 

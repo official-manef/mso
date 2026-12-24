@@ -1,5 +1,6 @@
 import type { Scope } from "./scope";
 import type { McpTool } from "./tool-kit";
+import { projectV3Annotations, projectV3InputSchema, projectV3Scopes, v3ToolVisibleForScope, visibleV3Actions } from "./v3/descriptor";
 
 export type McpToolProfile = "full" | "chatgpt";
 export type McpToolAnnotations = {
@@ -41,7 +42,7 @@ export const CHATGPT_APP_ONLY_TOOL_NAMES = new Set([
 
 const TITLES: Record<string, string> = {
   workflow_start: "Start Workflow", workflow_status: "Workflow Status", workflow_finish: "Finish Workflow", workflow_cancel: "Cancel Workflow",
-  render_mso_list: "Render MSO List", render_mso_block: "Render MSO Block", render_mso_page: "Render MSO Page", render_mso_surface: "Render MSO Surface (Compatibility)",
+  render_mso_list: "Render MSO List", render_mso_block: "Render MSO Block", render_mso_page: "Render MSO Page", render_mso_surface: "MSO Surface (Compatibility)",
   skills_search: "Search Skills", projects_list: "List Projects", project_capabilities: "Project Capabilities",
   project_mcp_tools: "List Project MCP Tools", project_mcp_call: "Call Project MCP Tool", project_function_call: "Call Project Function",
   read_pipeline: "Run Read Pipeline", fs_list: "List Files", fs_read: "Read File", fs_search: "Search Directories", fs_write: "Write File",
@@ -51,7 +52,8 @@ const TITLES: Record<string, string> = {
   organization_chart: "Organization Chart", organization_manage: "Manage Organization",
   local_agent_message_send: "Send Local Agent Message", local_agent_reply: "Reply to Local Agent", local_agent_request_wait: "Wait for Local Agent Reply",
   a2a_agent_discover: "Discover A2A Agent", a2a_agents_list: "List A2A Agents", a2a_message_send: "Send A2A Message",
-  cloudflare_dns_upsert: "Upsert Cloudflare DNS", hostinger_dns_upsert: "Upsert Hostinger DNS",
+  cloudflare_dns_upsert: "Upsert Cloudflare DNS", hostinger_dns_upsert: "Upsert Hostinger DNS", dokploy_application_public_env_upsert: "Upsert Dokploy Public Env",
+  local_agent_inbox_acknowledge: "Acknowledge Agent Inbox",
 };
 const ACRONYMS = new Map([["mcp", "MCP"], ["a2a", "A2A"], ["dns", "DNS"], ["fs", "Files"], ["api", "API"], ["ui", "UI"]]);
 
@@ -96,8 +98,10 @@ export function actionContractForTool(tool: McpTool): Record<string, unknown> | 
   return { version: 1, ...tool.actionContract };
 }
 
-export function toolAllowedForProfile(_name: string, _profile: McpToolProfile = "full"): boolean {
-  return true;
+export function toolAllowedForProfile(name: string, profile: McpToolProfile = "full"): boolean {
+  if (profile === "full") return true;
+  if (profile === "chatgpt") return !CHATGPT_APP_ONLY_TOOL_NAMES.has(name as never);
+  return false;
 }
 
 function compactText(value: string, max = 80): string {
@@ -116,7 +120,11 @@ function compactSchema(value: unknown): unknown {
   const out: Record<string, unknown> = {};
   for (const [key, item] of Object.entries(value as Record<string, unknown>)) {
     if (key === "additionalProperties" && item === true || key === "required" && Array.isArray(item) && item.length === 0) continue;
-    if (key === "workflow_id" && item && typeof item === "object") out[key] = { type:"string" };
+    // Data field names (including "title" and "description") are not schema keywords.
+    if (key === "properties" && item && typeof item === "object") {
+      out.properties = Object.fromEntries(Object.entries(item).map(([name, schema]) =>
+        [name, name === "workflow_id" ? { type: "string" } : compactSchema(schema)]));
+    }
     else if (key === "additionalProperties" && item && typeof item === "object") out[key] = true;
     else if (key === "items" && item && typeof item === "object" && (item as Record<string, unknown>).type === "object") { const row=compactSchema(item) as Record<string,unknown>; delete row.additionalProperties; out[key]=row; }
     else if (key === "description" || key === "title") continue;
@@ -126,17 +134,66 @@ function compactSchema(value: unknown): unknown {
 }
 
 const COMPACT_DESCRIPTIONS: Record<string, string> = {
+  integration_query: "Find connections", integration_manage: "Edit connections",
+  integration_execute: "Use connection", integration_setup_open: "Credential form",
+  infra_providers_list: "List providers", infra_provider_doctor: "Check provider",
+  project_mcp_manage: "Manage MCPs", project_mcp_call: "Call MCP tool", project_function_call: "Run function",
+  dokploy_projects_list: "List projects", dokploy_applications_list: "List apps",
+  dokploy_application_public_env_upsert: "Set public env", dokploy_project_ensure: "Ensure project",
+  cloudflare_zones_list: "List DNS zones", cloudflare_dns_upsert: "Upsert DNS record", hostinger_dns_upsert: "Upsert DNS record",
   workflow_start: "First call: multi-step",
+  skills_read: "Read guide by ID",
+  skills_list: "Page through skills",
+  project_mcp_tools: "Find by name or query",
+  flow_catalog: "Find flows",
+  flow_status: "Step results",
+  project_agent_vault_read: "Read repo vault",
+  project_agent_vault_sync: "Sync repo vault",
+  fs_stat: "File metadata",
+  fs_usage: "Disk usage",
+  fs_glob: "Match paths",
+  fs_grep: "Search file text",
+  fs_search: "Find directories",
+  fs_read: "Read text",
+  fs_export_file: "Export one file",
+  apps_list: "Managed apps",
+  apps_logs: "Recent logs",
+  browser_status: "Browser state",
+  sys_stats: "VPS health",
+  sys_processes: "Top processes",
+  project_candidate_search: "Find project files",
+  project_capabilities: "Inspect project",
+  session_artifacts: "Session files",
+  workflow_status: "Redacted progress",
+  workflow_cancel: "Cancel by ID",
 };
 
-export function toolDescriptor(tool: McpTool, profile: McpToolProfile = "full") {
+export function toolDescriptor(tool: McpTool, profile: McpToolProfile = "full", callerScope?: Scope) {
+  const compact = profile === "chatgpt";
+  if (tool.v3) {
+    const securitySchemes: McpSecurityScheme[] = [{ type: "oauth2", scopes: tool.actions ? projectV3Scopes(tool, callerScope) : [tool.scope] }];
+    const meta: { securitySchemes: McpSecurityScheme[]; "mso/actionContract"?: Record<string, unknown>; [k: string]: unknown } = { ...(tool.meta ?? {}), securitySchemes };
+    if (meta["openai/fileParams"] && !visibleV3Actions(tool, callerScope).some((spec) => spec.action === "upload")) {
+      delete meta["openai/fileParams"];
+    }
+    const outputSchema = outputSchemaForProfile(tool, profile);
+    return {
+      name: tool.name,
+      title: tool.title ?? toolTitle(tool.name),
+      description: compact ? compactText(tool.description, 200) : tool.description,
+      inputSchema: tool.actions ? projectV3InputSchema(tool, compact, callerScope) : (compact ? compactSchema(tool.inputSchema) : tool.inputSchema),
+      ...(outputSchema ? { outputSchema: compact ? compactSchema(outputSchema) : outputSchema } : {}),
+      securitySchemes,
+      annotations: tool.actions ? projectV3Annotations(tool, callerScope) : completeToolAnnotations(tool),
+      _meta: meta,
+    };
+  }
   const securitySchemes = toolSecuritySchemes(tool);
   // ChatGPT already receives the structured contract through published skill resources.
   // Keep action-level contracts on the full MCP descriptor so the compact ChatGPT
   // scanner stays below its deliberately strict byte budget without hiding any tools.
   const actionContract = profile === "full" ? actionContractForTool(tool) : undefined;
   const meta = { ...(tool.meta ?? {}), securitySchemes, ...(actionContract ? { "mso/actionContract": actionContract } : {}) };
-  const compact = profile === "chatgpt";
   const outputSchema = outputSchemaForProfile(tool, profile);
   return {
     name: tool.name,
@@ -152,5 +209,7 @@ export function toolDescriptor(tool: McpTool, profile: McpToolProfile = "full") 
 
 export function visibleToolsForProfile(tools: readonly McpTool[], scope: Scope, profile: McpToolProfile = "full"): McpTool[] {
   const rank: Record<Scope, number> = { read: 0, write: 1, exec: 2 };
-  return tools.filter((tool) => rank[scope] >= rank[tool.scope] && toolAllowedForProfile(tool.name, profile));
+  return tools.filter((tool) => (
+    tool.v3 && tool.actions ? v3ToolVisibleForScope(tool, scope) : rank[scope] >= rank[tool.scope]
+  ) && toolAllowedForProfile(tool.name, profile));
 }

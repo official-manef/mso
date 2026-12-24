@@ -18,10 +18,10 @@ const ROOT = path.join(__dirname, "..", "..");
 
 /** Not documented in .env.example, on purpose. */
 const NOT_A_KNOB: Record<string, string> = {
-  // Injected by the framework or the runtime.
-  NEXT_RUNTIME: "set by Next itself",
-  NODE_ENV: "standard Node/Next process mode; artifact maintenance starts only in production",
-  NEXT_PUBLIC_BUILD_ID: "injected by next.config.mjs at build time",
+  // Injected by the runtime.
+  NODE_ENV: "standard Node process mode; artifact maintenance starts only in production",
+  HISTFILE: "bash variable; vitest.setup.ts empties it so a closing shell writes no history into the test home",
+  NEXT_PUBLIC_BUILD_ID: "injected from frontend/svelte/build/build-meta.json when the Bun server starts",
   MSO_RUNTIME_INSTANCE_ID: "injected by the installer-managed service to prove restart readiness",
   // Set by scripts/verify-build.sh in the out-of-tree archive it just built, so the
   // bundle budget knows those bytes describe that source rather than a stale .next.
@@ -43,18 +43,22 @@ const NOT_A_KNOB: Record<string, string> = {
   // Standard terminal convention inherited from the invoking shell, not MSO config.
   NO_COLOR: "standard terminal color convention inherited from the caller",
   VITEST: "set by the test runner",
-  // Read by scripts/integrations-ui-evidence.mjs, the browser evidence harness.
-  MSO_EVIDENCE_DIR: "output directory for the integrations UI evidence harness; local diagnostics only",
+  VITEST_MAX_WORKERS: "Vitest worker concurrency bound used by local smart-gate and shared-host test runs; tooling only",
+  GIT_CONFIG_COUNT: "test setup extends the caller's git config so fixture commits ignore signing and fsmonitor; not an MSO knob",
+  // Read by frontend/svelte/tests/files-viewmode.mjs, the Finder visual harness.
+  MSO_VISUAL_DIR: "output directory for the Finder and Apple visual QA harnesses; local diagnostics only",
   // The OS gives these to every process.
   SHELL: "the OS's",
   PATH: "standard executable search path inherited by the lifecycle test harness",
   HOME: "the OS's",
+  WSL_DISTRO_NAME: "injected by Windows Subsystem for Linux; read-only runtime host detection",
   // Standard OS temp-root variables. vitest.setup.ts repoints them at a harmless
   // directory on shared hosts; they are never MSO configuration.
   TMPDIR: "standard OS temp root; vitest.setup.ts repoints it per test worker, never MSO config",
   TMP: "standard OS temp root; vitest.setup.ts repoints it per test worker, never MSO config",
   TEMP: "standard OS temp root; vitest.setup.ts repoints it per test worker, never MSO config",
   XDG_RUNTIME_DIR: "set by logind, or by the unit — see lib/managed-apps/user-bus.ts",
+  DBUS_SESSION_BUS_ADDRESS: "set by systemd user bus; forwarded only to systemd-run, never to ArtCraft child processes",
   // Standard XDG base directory. Read only as the default parent of the update timer
   // units; MSO_SYSTEMD_USER_DIR is the documented override.
   XDG_CONFIG_HOME: "standard XDG base-directory convention; MSO_SYSTEMD_USER_DIR overrides its use",
@@ -98,9 +102,20 @@ const NOT_A_KNOB: Record<string, string> = {
   E2E_HEADED: "test harness",
   MSO_RUNTIME_PROC_ROOT: "test-only fake /proc root for live-runtime ownership tests",
   OS_MEDIA_BASE: "scripts/gen-readme-media.mjs only",
-  OS_MEDIA_DEVICE: "scripts/gen-readme-media.mjs only",
   MSO_RUST_SHELL_BIN: "frontend/svelte/tests/rust-host-smoke.mjs smoke harness override; not production config",
+  DISPLAY: "X display inherited by scripts/desktop-session-smoke.mjs; xvfb or the OS sets it",
+  MSO_DESKTOP_BIN: "scripts/desktop-session-smoke.mjs binary path; local smoke only",
+  MSO_DESKTOP_LOG: "scripts/desktop-session-smoke.mjs log path; local smoke only",
+  MSO_DESKTOP_PNG: "scripts/desktop-session-smoke.mjs screenshot path; local smoke only",
+  MSO_DESKTOP_WAIT_MS: "scripts/desktop-session-smoke.mjs launch wait; local smoke only",
+  MSO_SHOT_DIR: "frontend/svelte/tests browser scripts write optional screenshots here; test only",
   MSO_SVELTE_BUILD_DIR: "frontend/svelte/tests/rust-host-smoke.mjs smoke harness override; not production config",
+  GITHUB_SHA: "GitHub Actions CI commit SHA read during Vite build metadata stamping; not operator config",
+  VERCEL_GIT_COMMIT_SHA: "Vercel platform commit SHA read during static demo build metadata stamping; not operator config",
+  MSO_BUILD_SHA: "build-time commit SHA override for frontend/svelte/tooling/public-assets.mjs; not runtime config",
+  PLAYWRIGHT_BROWSERS_PATH: "Playwright test browser cache override in frontend/svelte/tests/_browser-launch.mjs; test harness",
+  PLAYWRIGHT_CHROMIUM_EXECUTABLE: "Playwright Chromium binary override in frontend/svelte/tests/_browser-launch.mjs; test harness",
+  PLAYWRIGHT_WEBKIT_EXECUTABLE: "Playwright WebKit binary override in frontend/svelte/tests/_browser-launch.mjs; test harness",
 };
 
 function usedEnvNames(): string[] {
@@ -142,5 +157,12 @@ describe(".env.example documents every knob", () => {
     // the reason it was written.
     const stale = Object.keys(NOT_A_KNOB).filter((n) => !used.has(n));
     expect(stale, "these are exempted but no longer read — drop them").toEqual([]);
+  });
+
+  it("does not recommend '/' for OS_FS_READ_ROOTS and keeps MCP disabled with read scope by default", () => {
+    expect(example).not.toMatch(/^#?\s*OS_FS_READ_ROOTS=\/\s*$/m);
+    expect(example).toMatch(/^#?\s*OS_FS_READ_ROOTS=~:~\/projects\s*$/m);
+    expect(example).toMatch(/^OS_MCP_ENABLED=0\s*$/m);
+    expect(example).toMatch(/^OS_MCP_MAX_SCOPE=read\s*$/m);
   });
 });

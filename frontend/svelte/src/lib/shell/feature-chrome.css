@@ -1,0 +1,200 @@
+@import "./feature-frame.css";
+@import "./feature-surface.css";
+@import "./feature-controls.css";
+@import "./feature-utilities.css";
+
+/* Hide only a repeated app title. Nested section headings still identify their own content. */
+.win-frame:is([data-chrome="macos"], [data-chrome="windows"]) .win-body > section > .feature-header h2.app-title,
+.win-frame:is([data-chrome="ios"], [data-chrome="android"]) .win-body > section > .feature-header > h2,
+.win-frame:is([data-chrome="ios"], [data-chrome="android"]) .win-body > section > .feature-header > div > h2 {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+.workspace:is([data-chrome="macos"], [data-chrome="windows"]) .win-frame .feature-header h2 {
+  font-size: var(--feature-command-type);
+  font-weight: 600;
+}
+
+.workspace:is([data-chrome="macos"], [data-chrome="windows"]) .win-frame
+  :is(.service-actions, .terminal-shell .toolbar, .terminal-shell .pane-head)
+  button {
+  min-height: var(--ui-control-height);
+  padding: 0 10px;
+  border: 0;
+  border-radius: var(--ui-control-radius);
+  background: transparent;
+  color: var(--text);
+  font-size: var(--feature-command-type);
+  font-weight: 400;
+}
+
+.workspace:is([data-chrome="macos"], [data-chrome="windows"]) .win-frame
+  :is(.service-actions, .terminal-shell .toolbar) button:hover:not(:disabled) {
+  background: var(--fill);
+}
+
+.workspace:is([data-chrome="macos"], [data-chrome="windows"]) .win-frame
+  :is(.service-actions, .terminal-shell) button.danger {
+  color: var(--danger);
+  background: transparent;
+}
+
+.workspace:is([data-chrome="macos"], [data-chrome="windows"]) .win-frame
+  .terminal-shell button.primary {
+  background: var(--feature-action);
+  color: var(--accent-text);
+  border-radius: var(--ui-control-radius);
+}
+
+.workspace:is([data-chrome="macos"], [data-chrome="windows"]) .win-frame .feature-header .cmd-search {
+  margin-inline-start: auto;
+  min-width: 0;
+}
+
+.workspace:is([data-chrome="macos"], [data-chrome="windows"]) .win-frame
+  .terminal-shell .toolbar input[type="search"] {
+  width: min(14rem, 100%);
+  min-height: var(--ui-control-height);
+  padding: 0 8px;
+  border: 1px solid var(--border);
+  border-radius: var(--ui-control-radius);
+  background: var(--bg);
+  font-size: var(--feature-command-type);
+}
+
+.workspace:is([data-chrome="macos"], [data-chrome="windows"]) .win-frame .process-scroll {
+  max-height: none;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+}
+
+.workspace:is([data-chrome="macos"], [data-chrome="windows"]) .win-frame .process-table thead th {
+  background: var(--window-bg, var(--panel-solid));
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.workspace:is([data-chrome="macos"], [data-chrome="windows"]) .win-frame .process-table button {
+  min-height: var(--ui-control-height);
+  padding: 0 8px;
+  border: 0;
+  border-radius: var(--ui-control-radius);
+  background: transparent;
+  color: var(--text);
+  font-size: var(--feature-command-type);
+  font-weight: 400;
+}
+
+.workspace:is([data-chrome="macos"], [data-chrome="windows"]) .win-frame .process-table button:hover:not(:disabled) {
+  background: var(--fill);
+}
+
+.workspace:is([data-chrome="macos"], [data-chrome="windows"]) .win-frame .process-kpis {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 16px;
+  margin: 0;
+  padding: 6px 8px;
+}
+
+.workspace:is([data-chrome="macos"], [data-chrome="windows"]) .win-frame .process-kpis > div {
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+}
+
+.workspace:is([data-chrome="macos"], [data-chrome="windows"]) .win-frame
+  :is(.status-pill, .service-row .pill, .terminal-shell .pill) {
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+}
+
+.workspace:is([data-chrome="macos"], [data-chrome="windows"]) .win-frame .chip {
+  min-height: var(--ui-control-height);
+  border: 0;
+  border-radius: var(--ui-control-radius);
+  background: transparent;
+  color: var(--text);
+}
+
+.workspace:is([data-chrome="macos"], [data-chrome="windows"]) .win-frame .chip[aria-pressed="true"] {
+  background: var(--fill);
+  color: var(--text);
+  font-weight: 600;
+}
+
+.workspace:is([data-chrome="macos"], [data-chrome="windows"]) .win-frame .service-list {
+  gap: 0;
+  max-height: none;
+}
+
+/* Phones scroll through one .win-body surface: no nested vertical scroll traps. */
+.workspace:is([data-chrome="ios"], [data-chrome="android"]) .win-frame .process-scroll,
+.workspace:is([data-chrome="ios"], [data-chrome="android"]) .win-frame .service-list {
+  max-height: none;
+}
+
+.workspace:is([data-chrome="macos"], [data-chrome="windows"]) .win-frame .service-row {
+  align-items: center;
+  min-height: 36px;
+  padding: 4px 8px;
+  border: 0;
+  border-bottom: 1px solid color-mix(in srgb, var(--border) 70%, transparent);
+  border-radius: 0;
+  background: transparent;
+}
+
+.workspace:is([data-chrome="macos"], [data-chrome="windows"]) .win-frame .service-row:hover {
+  background: var(--fill);
+}
+
+.workspace:is([data-chrome="macos"], [data-chrome="windows"]) .terminal-shell {
+  gap: 0;
+}
+
+.workspace:is([data-chrome="macos"], [data-chrome="windows"]) .terminal-shell .toolbar {
+  gap: 2px;
+  padding: 2px 8px;
+  border-bottom: 0;
+}
+
+.workspace:is([data-chrome="macos"], [data-chrome="windows"]) .terminal-shell .tabstrip {
+  gap: 0;
+  padding: 0 4px;
+  border-bottom: 1px solid var(--border);
+}
+
+.workspace:is([data-chrome="macos"], [data-chrome="windows"]) .terminal-shell .tab {
+  min-width: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+}
+
+.workspace:is([data-chrome="macos"], [data-chrome="windows"]) .terminal-shell .tab.selected {
+  background: var(--fill);
+  border-bottom: 2px solid var(--accent);
+}
+
+.workspace:is([data-chrome="macos"], [data-chrome="windows"]) .terminal-shell .add {
+  border: 0;
+  border-radius: var(--ui-control-radius);
+  background: var(--panel-solid);
+}
+
+.workspace:is([data-chrome="macos"], [data-chrome="windows"]) .xterm-host {
+  border: 0;
+  border-radius: 0;
+}

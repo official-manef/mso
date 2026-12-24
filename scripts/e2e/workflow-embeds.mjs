@@ -1,15 +1,8 @@
 #!/usr/bin/env node
-import { chromium, expect as playwrightExpect } from '@playwright/test';
+import { chromium } from '@playwright/test';
 import { writeFile } from 'node:fs/promises';
 import path from 'node:path';
-import { releaseFixture } from './release-fixture.mjs';
-
-// This journey waits on /api/v1/managed-apps/discover, which probes whatever
-// managed apps the HOST actually has installed. A bare CI runner answers in
-// milliseconds; a workstation with orca or n8n installed answered in 5.17s for
-// orca alone and 6.5s for the whole snapshot, so the 5s default failed a gate the
-// product had not broken. Matches shell-apps/ios-lock/bundle-performance.
-const expect = playwrightExpect.configure({ timeout: 15_000 });
+import { releaseExpect as expect, releaseFixture } from './release-fixture.mjs';
 
 const app = {
   id: 'n8n',
@@ -52,7 +45,7 @@ try {
 
   await page.goto(fixture.base + '/login?returnTo=%2Fn8n');
   await page.locator('input[type="password"]').fill(fixture.password);
-  await page.getByRole('button', { name: 'Unlock', exact: true }).click();
+  await page.getByRole('button', { name: 'Sign in', exact: true }).click();
   await expect(page).toHaveURL(fixture.base + '/n8n');
   await expect(page.getByText('n8n', { exact: true }).first()).toBeVisible();
   await expect(page.locator('iframe[title="n8n automation editor"]')).toBeVisible();

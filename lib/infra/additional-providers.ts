@@ -1,31 +1,17 @@
-type AdditionalField = {
-  key: string;
-  label: string;
-  secret: boolean;
-  required: boolean;
-  placeholder?: string;
-  description: string;
-  links?: readonly { label: string; url: string }[];
-};
-
-type AdditionalProvider = {
-  id: string;
-  title: string;
-  description: string;
-  feature: false;
-  fields: readonly AdditionalField[];
-};
+import type { AdditionalProvider } from "./provider-definition-types";
+import { CUSTOM_GUIDANCE, CUSTOM_PROVIDERS } from "./custom-providers";
 
 /**
  * Additional native service credentials. The main registry owns all definitions.
  */
 export const ADDITIONAL_PROVIDERS = {
   mcp: {
-    id: "mcp", title: "Project MCP", feature: false,
-    description: "Connect a modular MCP server through MSO using a named, endpoint-bound bearer credential.",
+    id: "mcp", title: "Custom MCP", feature: false,
+    description: "Connect any public HTTPS MCP server: sign in with OAuth, use an access token, or call an open server.",
     fields: [
-      { key: "endpoint", label: "MCP endpoint", secret: false, required: true, description: "Exact public HTTPS MCP URL. Must match the project's declared endpoint." },
+      { key: "endpoint", label: "MCP endpoint", secret: false, required: true, description: "Exact public HTTPS MCP URL. A project that uses this connection must declare the same URL." },
       { key: "accessToken", label: "MCP access token", secret: true, required: true, description: "A token issued by this MCP server to the intended user or assistant. Never use the MSO connector token." },
+      { key: "headerName", label: "Token header", secret: false, required: false, placeholder: "Authorization", description: "Header that carries the token. Blank sends Authorization: Bearer. Any other header carries the bare token." },
       { key: "principalLabel", label: "Account / assistant label", secret: false, required: false, description: "Operator reminder only; the downstream token determines real identity and permissions." },
       { key: "allowedTools", label: "Allowed tools", secret: false, required: false, description: "Optional exact comma-separated MCP tool names. Blank permits all tools allowed by the downstream token." },
     ],
@@ -55,8 +41,8 @@ export const ADDITIONAL_PROVIDERS = {
       { key: "deploymentKind", label: "Deployment kind", secret: false, required: false, placeholder: "cloud", description: "cloud or self-hosted. Optional and non-secret: it is inferred as self-hosted when a deployment URL is stored, cloud otherwise." },
       { key: "teamToken", label: "Team access token", secret: true, required: false, description: "Convex Cloud team-scoped token from Team Settings → Access Tokens. Verified with GET /v1/token_details; permissions follow the token creator." },
       { key: "personalToken", label: "Personal access token (legacy)", secret: true, required: false, description: "Existing personal credentials remain supported for compatibility. Prefer a team access token for new connections." },
-      { key: "deployKey", label: "Deployment key", secret: true, required: false, description: "Convex deployment key used with the deployment name below." },
-      { key: "deploymentName", label: "Deployment name", secret: false, required: false, description: "Convex deployment hostname prefix. Required together with a deployment key; method-specific requirements are enforced by the UI." },
+      { key: "deployKey", label: "Deployment key", secret: true, required: false, placeholder: "prod:example-cloud-123|eyJ2IjoiMiIs...", description: "In your Convex project, go to Settings → Deploy Keys → Generate Production Deploy Key. Copy the full key, including its prod: prefix." },
+      { key: "deploymentName", label: "Deployment name", secret: false, required: false, placeholder: "example-cloud-123", description: "The hostname prefix, for example example-cloud-123. Leave blank to use the name in your key when setting up a new connection." },
       { key: "apiUrl", label: "Self-hosted deployment URL", secret: false, required: false, description: "HTTPS deployment URL; HTTP is allowed only for a loopback deployment on this VPS." },
       { key: "adminKey", label: "Self-hosted admin key", secret: true, required: false, description: "Convex admin key for this deployment." },
     ],
@@ -189,6 +175,7 @@ export const ADDITIONAL_PROVIDERS = {
       { key: "appId", label: "Registered App ID", secret: true, required: true, description: "Private per-installation OpenAI App ID used only to generate .app.json for personal/plugin packaging. Canonical form starts with asdk_app_; plugin_asdk_app_ copied from a browser URL is normalized automatically." },
     ],
   },
+  ...CUSTOM_PROVIDERS,
 } as const satisfies Record<string, AdditionalProvider>;
 
 export type AdditionalProviderId = keyof typeof ADDITIONAL_PROVIDERS;
@@ -207,4 +194,5 @@ export const ADDITIONAL_GUIDANCE = {
   "mso-password": { url: "https://mso.example.com/", reference: "https://mso.example.com/", steps: ["Decide which installation this row documents; one connection per host, so use the hostname as the connection id.", "Read that installation's OS_LOGIN_PASSWORD from its own .env file on that machine. Each MSO installation generates its own, which is why two hostnames have different passwords.", "Enter it here only. MSO stores it masked and never returns it through tools or model responses; this form does not change that host's password.", "Leave the expiry at 0 unless you have a reason to record a date. MSO does not rotate another installation's password, so a date would only invite a stale record."] },
   "openai-app": { url: "https://chatgpt.com/", reference: "https://help.openai.com/en/articles/12584461-developer-mode-and-mcp-apps-in-chatgpt", steps: ["Enable ChatGPT developer mode, then create/register the remote MCP app for this MSO installation and complete Scan Tools + OAuth.", "Open the registered app details. Copy the App ID shown there, or copy the technical plugin_asdk_app_… id from the browser URL; do not use the Version ID as the app binding.", "Enter the App ID only in this private Integrations form. MSO normalizes plugin_asdk_app_… to canonical asdk_app_… and never returns the stored value through tool/model responses.", "Use the private plugin staging/link command when packaging. Keep the repository .app.json empty so a maintainer-specific App ID is never committed or distributed to other users."] },
   linear: { url: "https://linear.app/settings/account/security", reference: "https://linear.app/developers/graphql", steps: ["Open Linear → Settings → Account → Security & login → Personal API keys.", "Create a key for this MSO connection only; a workspace-scoped OAuth app or the Linear MCP OAuth session will not work here.", "Grant only the workspace access this connection needs, and set an expiry if the workspace allows it.", "Paste the key into this private form only. MSO calls the fixed https://api.linear.app/graphql viewer query before saving and never returns the key through tools or model responses."] },
+  ...CUSTOM_GUIDANCE,
 } as const satisfies Record<AdditionalProviderId, { url: string; reference: string; steps: readonly string[] }>;

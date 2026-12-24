@@ -1,0 +1,1595 @@
+/* Apple-OS-Shell Finder minimum visual spec + Atlas progressive-disclosure
+ * workspace layers (hairline tabs, flush split pane, floating overlays, shelf). */
+
+/* 1. Full-bleed edge-to-edge Finder shell (zero nested box padding/borders) */
+.files-shell.is-finder {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  padding: 0;
+  gap: 0;
+  height: 100%;
+  min-height: 0;
+  overflow: hidden;
+  background: transparent;
+}
+
+.files-shell.is-finder .files-body.has-sidebar {
+  flex: 1 1 auto;
+  min-height: 0;
+  grid-template-columns: 13.75rem minmax(0, 1fr);
+  gap: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+}
+
+:root[data-reduce-glass="true"] .files-shell.is-finder .files-body.has-sidebar {
+  background: var(--bg);
+}
+
+.files-shell.is-finder .files-sidebar {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  box-sizing: border-box;
+  padding: 10px 8px 12px;
+  background: var(--sidebar);
+  -webkit-backdrop-filter: blur(var(--blur)) saturate(180%);
+  backdrop-filter: blur(var(--blur)) saturate(180%);
+  border-right: 0.5px solid var(--sep);
+  gap: 1px;
+  overflow-x: hidden;
+  overflow-y: auto;
+}
+
+.files-shell .sidebar-search {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  height: 30px;
+  min-height: 30px;
+  margin: 0 2px 8px;
+  padding: 0 9px;
+  border-radius: 9px;
+  background: var(--fill);
+  color: var(--label2);
+  box-sizing: border-box;
+  min-width: 0;
+  flex-shrink: 0;
+}
+
+.files-shell .sidebar-search svg {
+  width: 14px;
+  height: 14px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.9;
+  flex-shrink: 0;
+}
+
+.files-shell .sidebar-search input {
+  flex: 1 1 auto;
+  width: 0;
+  min-width: 0;
+  border: 0;
+  background: transparent;
+  color: var(--label);
+  font-size: 13px;
+  padding: 0;
+  height: 100%;
+  min-height: 0;
+}
+
+.files-shell .sidebar-search input::placeholder { color: var(--label2); }
+
+.files-shell.is-finder .sidebar-group-title {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--label2);
+  padding: 10px 10px 3px;
+  margin: 0;
+}
+
+.files-shell.is-finder .place-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  box-sizing: border-box;
+  min-width: 0;
+  min-height: 29px;
+  padding: 5px 8px;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--label);
+  font-size: 13px;
+  font-weight: 500;
+  text-align: left;
+  flex-shrink: 0;
+}
+
+.files-shell .sidebar-bm-row {
+  position: relative;
+  display: flex;
+  align-items: center;
+  min-width: 0;
+}
+
+.files-shell .sidebar-bm-row .place-item {
+  width: 100%;
+  padding-right: 24px;
+}
+
+.files-shell .sidebar-bm-remove {
+  position: absolute;
+  right: 4px;
+  top: 50%;
+  transform: translateY(-50%);
+  border: 0;
+  background: transparent;
+  color: var(--label2);
+  font-size: 13px;
+  line-height: 1;
+  width: 20px;
+  min-width: 20px;
+  height: 20px;
+  min-height: 20px;
+  border-radius: 5px;
+  opacity: 0;
+  pointer-events: none;
+  padding: 0;
+  flex-shrink: 0;
+  transition: opacity var(--durF), background var(--durF);
+}
+
+.files-shell .sidebar-bm-row:hover .sidebar-bm-remove,
+.files-shell .sidebar-bm-row:focus-within .sidebar-bm-remove {
+  opacity: 1;
+  pointer-events: auto;
+}
+
+.files-shell .sidebar-bm-row .place-item.active + .sidebar-bm-remove {
+  color: rgba(255, 255, 255, 0.88);
+}
+
+.files-shell .sidebar-bm-remove:hover {
+  background: var(--fill);
+  color: var(--label);
+}
+
+.files-shell .place-label {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.files-shell .place-glyph {
+  display: inline-flex;
+  color: var(--tint);
+  flex-shrink: 0;
+}
+
+.files-shell .place-glyph svg {
+  width: 16px;
+  height: 16px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.8;
+}
+
+.files-shell .sidebar-dot {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  flex-shrink: 0;
+  margin: 0 3px;
+}
+
+.files-shell .sidebar-dot.is-coral { background: #ff453a; }
+.files-shell .sidebar-dot.is-blue { background: #0a84ff; }
+.files-shell .sidebar-dot.is-green { background: #30d158; }
+
+.files-shell .sidebar-kbd {
+  font-size: 10px;
+  color: var(--label2);
+  font-family: var(--font-mono);
+  flex-shrink: 0;
+}
+
+.files-shell .sidebar-pill {
+  font-size: 11px;
+  font-weight: 600;
+  padding: 0 6px;
+  border-radius: 999px;
+  background: var(--fill2);
+  color: var(--label);
+  flex-shrink: 0;
+}
+
+.files-shell.is-finder .place-item.active .sidebar-kbd,
+.files-shell.is-finder .place-item.active .sidebar-pill {
+  color: #ffffff;
+  background: rgba(255, 255, 255, 0.22);
+}
+
+.files-shell .usage-host-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  border: 0;
+  background: transparent;
+  padding: 2px 4px;
+  margin-left: -4px;
+  border-radius: 6px;
+  font-size: 12.5px;
+  font-weight: 500;
+  color: var(--label);
+  min-width: 0;
+  min-height: 24px;
+}
+
+.files-shell .usage-host-btn:hover {
+  background: var(--fill);
+}
+
+.files-shell .usage-host-btn svg {
+  width: 15px;
+  height: 15px;
+  fill: none;
+  stroke: var(--label2);
+  stroke-width: 1.8;
+  flex-shrink: 0;
+}
+
+.files-shell.is-finder .sidebar-usage {
+  border-top: 0;
+  padding: 4px 8px 8px;
+  margin-top: 0;
+  box-sizing: border-box;
+  min-width: 0;
+}
+
+.files-shell.is-finder .usage-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px;
+  min-width: 0;
+}
+
+.files-shell.is-finder .sidebar-usage .usage-refresh-btn {
+  opacity: 0;
+  font-size: 11px;
+  padding: 1px 6px;
+  min-height: 20px;
+  transition: opacity var(--durF);
+}
+
+.files-shell.is-finder .sidebar-usage:hover .usage-refresh-btn,
+.files-shell.is-finder .sidebar-usage:focus-within .usage-refresh-btn {
+  opacity: 1;
+}
+
+/* Atlas sidebar Dropzone target */
+.files-shell .sidebar-dropzone {
+  margin-top: auto;
+  display: grid;
+  gap: 3px;
+  width: 100%;
+  box-sizing: border-box;
+  padding: 9px 10px;
+  border-radius: 9px;
+  border: 1px dashed var(--sep);
+  background: color-mix(in srgb, var(--fill) 55%, transparent);
+  color: var(--label);
+  text-align: left;
+  transition: border-color var(--durF), background var(--durF);
+}
+
+.files-shell .sidebar-dropzone:hover,
+.files-shell .sidebar-dropzone.is-hover,
+.files-shell .sidebar-dropzone.has-items {
+  border-color: var(--tint);
+  background: color-mix(in srgb, var(--tint) 12%, transparent);
+}
+
+.files-shell .dropzone-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.files-shell .dropzone-hint {
+  font-size: 11px;
+  line-height: 1.3;
+  color: var(--label2);
+}
+
+/* 2. Finder content canvas + apple-os-shell icons (Grid & List) */
+.files-shell.is-finder .files-main {
+  padding: 16px 20px 24px;
+  background: var(--bg);
+}
+
+.files-shell.is-finder .finder-pathbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 30px;
+  padding: 3px 12px;
+  background: var(--glass-bg);
+  -webkit-backdrop-filter: blur(var(--blur)) saturate(180%);
+  backdrop-filter: blur(var(--blur)) saturate(180%);
+  border-top: 0.5px solid var(--sep);
+  flex: none;
+}
+
+.files-shell.is-finder .footer-meta {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-shrink: 0;
+  font-size: 11.5px;
+  color: var(--label2);
+  font-variant-numeric: tabular-nums;
+}
+
+.files-shell.is-finder .files-controls-wrap.has-selection {
+  height: auto;
+  padding: 6px 14px;
+  border-bottom: 0.5px solid var(--sep);
+  background: var(--sidebar);
+  justify-content: space-between;
+}
+
+.files-shell.is-finder .batch-bar {
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.files-shell .icon-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(104px, 1fr));
+  gap: 22px 10px;
+  padding: 0;
+  margin: 0;
+  list-style: none;
+}
+
+.files-shell .icon-cell {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding: 10px 6px 8px;
+  border: 0;
+  border-radius: 11px;
+  background: transparent;
+  transition: background var(--durF);
+}
+
+.files-shell .icon-cell:hover { background: var(--fill); }
+
+.files-shell .icon-cell.selected {
+  background: var(--tint);
+  color: #ffffff;
+}
+
+.files-shell .icon-cell-top {
+  position: absolute;
+  top: 5px;
+  left: 5px;
+  right: 5px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity var(--durF);
+  z-index: 4;
+}
+
+.files-shell .icon-cell:hover .icon-cell-top,
+.files-shell .icon-cell:focus-within .icon-cell-top,
+.files-shell .icon-cell.selected .icon-cell-top,
+.files-shell .icon-cell.menu-open .icon-cell-top {
+  opacity: 1;
+  pointer-events: auto;
+}
+
+.files-shell .icon-open {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  border: 0;
+  background: transparent;
+  padding: 0;
+  color: inherit;
+  cursor: default;
+}
+
+.files-shell .icon-stage {
+  height: 64px;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  position: relative;
+}
+
+.files-shell .apple-folder-icon {
+  width: 62px;
+  height: 54px;
+  color: #57b3ff;
+  fill: #57b3ff;
+  stroke: none;
+  display: block;
+  filter: drop-shadow(0 2px 5px rgba(0, 0, 0, 0.2));
+}
+
+.files-shell .folder-glyph {
+  color: #57b3ff;
+  fill: #57b3ff;
+}
+
+.files-shell .apple-img-thumb {
+  width: 58px;
+  height: 58px;
+  border-radius: 10px;
+  object-fit: cover;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.24);
+  display: block;
+}
+
+.files-shell .apple-media-tile {
+  width: 58px;
+  height: 58px;
+  border-radius: 11px;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.24);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: rgba(255, 255, 255, 0.94);
+}
+
+.files-shell .apple-media-tile svg {
+  width: 26px;
+  height: 26px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.9;
+}
+
+.files-shell .apple-doc-sheet {
+  width: 46px;
+  height: 58px;
+  background: #ffffff;
+  border-radius: 6px;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.22);
+  position: relative;
+  overflow: hidden;
+  display: block;
+}
+
+.files-shell .apple-doc-fold {
+  position: absolute;
+  top: 0;
+  right: 0;
+  width: 0;
+  height: 0;
+  border-style: solid;
+  border-width: 0 0 13px 13px;
+  border-color: transparent transparent #dfe0e4 #cfd0d5;
+}
+
+.files-shell .apple-doc-pill {
+  position: absolute;
+  left: 6px;
+  right: 6px;
+  bottom: 8px;
+  height: 16px;
+  border-radius: 3.5px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 8.5px;
+  font-weight: 800;
+  color: #ffffff;
+  letter-spacing: 0.4px;
+}
+
+.files-shell .icon-label {
+  font-size: 12.5px;
+  font-weight: 500;
+  text-align: center;
+  color: var(--label);
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  padding: 1px 6px;
+  border-radius: 5px;
+}
+
+.files-shell .icon-cell.selected .icon-label { color: #ffffff; }
+
+/* Clean apple-os-shell 4-column Finder List & Atlas Tree View */
+.files-shell .finder-table-shell.is-finder-table,
+.files-shell .finder-table-shell[data-view-mode="tree"] {
+  container-type: inline-size;
+  border-radius: 10px;
+  border: 0.5px solid var(--sep);
+  background: transparent;
+  overflow: hidden;
+}
+
+.files-shell .finder-list-head {
+  display: grid;
+  grid-template-columns: minmax(8.5rem, 1fr) 7rem 4.8rem 6.2rem;
+  align-items: center;
+  gap: 8px;
+  height: 30px;
+  padding: 0 14px;
+  background: color-mix(in srgb, var(--fill) 78%, transparent);
+  border-bottom: 0.5px solid var(--sep);
+}
+
+.files-shell .finder-col-btn {
+  border: 0;
+  background: transparent;
+  color: var(--label2);
+  font-size: 11.5px;
+  font-weight: 600;
+  padding: 0;
+  min-height: 22px;
+  text-align: left;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.files-shell .finder-col-btn:hover {
+  color: var(--label);
+}
+
+.files-shell .finder-col-btn.is-size {
+  text-align: right;
+}
+
+.files-shell.is-finder .finder-table-shell .entry-list {
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  overflow: visible;
+}
+
+.files-shell.is-finder .entry-item {
+  position: relative;
+  padding: 0;
+  border-bottom: 0.5px solid var(--sep);
+  display: flex;
+  align-items: center;
+  gap: 0;
+}
+
+.files-shell.is-finder .entry-item:last-child { border-bottom: 0; }
+
+.files-shell.is-finder .entry-item.selected {
+  background: var(--tint);
+  color: #ffffff;
+}
+
+.files-shell.is-finder .entry-item:not(.selected):hover {
+  background: color-mix(in srgb, var(--fill) 58%, transparent);
+}
+
+.files-shell.is-finder .finder-table-shell .entry-row {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: grid;
+  grid-template-columns: minmax(8.5rem, 1fr) 7rem 4.8rem 6.2rem;
+  align-items: center;
+  gap: 8px;
+  min-height: 32px;
+  padding: 3px 14px;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  color: inherit;
+  text-align: left;
+  font-size: 13px;
+}
+
+.files-shell .finder-table-shell .entry-name {
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 8px;
+  min-width: 0;
+}
+
+.files-shell .finder-table-shell .entry-label {
+  font-size: 13px;
+  font-weight: 450;
+  line-height: 1.35;
+  text-align: left;
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.files-shell.is-finder .finder-table-shell .entry-row:hover {
+  background: transparent;
+}
+
+.files-shell.is-finder .finder-table-shell .entry-row.selected {
+  background: transparent;
+  color: #ffffff;
+}
+
+.files-shell .finder-cell-date,
+.files-shell .finder-cell-size,
+.files-shell .finder-cell-kind {
+  font-size: 12px;
+  color: var(--label2);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-variant-numeric: tabular-nums;
+}
+
+.files-shell .finder-cell-size {
+  text-align: right;
+}
+
+.files-shell .entry-item.selected .finder-cell-date,
+.files-shell .entry-item.selected .finder-cell-size,
+.files-shell .entry-item.selected .finder-cell-kind {
+  color: rgba(255, 255, 255, 0.88);
+}
+
+/* Atlas expandable Tree View */
+.files-shell .tree-row-grid {
+  width: 100%;
+  display: grid;
+  grid-template-columns: minmax(8.5rem, 1fr) 7rem 4.8rem 6.2rem;
+  align-items: center;
+  gap: 8px;
+  padding: 2px 14px 2px calc(10px + var(--tree-depth, 0) * 18px);
+  min-height: 32px;
+}
+
+.files-shell .tree-name-cell {
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 4px;
+  min-width: 0;
+}
+
+.files-shell .tree-twist {
+  width: 18px;
+  min-width: 18px;
+  height: 18px;
+  min-height: 18px;
+  padding: 0;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--label2);
+  display: inline-grid;
+  place-items: center;
+  flex-shrink: 0;
+  transition: transform 140ms ease, color 140ms ease;
+}
+
+.files-shell .tree-twist:hover {
+  background: var(--fill);
+  color: var(--label);
+}
+
+.files-shell .tree-twist.is-open {
+  transform: rotate(90deg);
+}
+
+.files-shell .tree-twist svg {
+  width: 12px;
+  height: 12px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.files-shell .tree-twist-spacer {
+  width: 18px;
+  flex-shrink: 0;
+}
+
+.files-shell .tree-open-btn {
+  display: flex !important;
+  align-items: center;
+  justify-content: flex-start !important;
+  gap: 8px;
+  flex: 1 1 auto;
+  min-width: 0;
+  padding: 2px 4px !important;
+  min-height: 28px !important;
+  text-align: left !important;
+}
+
+.files-shell .tree-meta-note {
+  font-size: 11px;
+  color: var(--label2);
+  margin-left: 6px;
+}
+
+.files-shell .tree-meta-err {
+  font-size: 11px;
+  color: var(--danger);
+  margin-left: 6px;
+}
+
+@container (max-width: 560px) {
+  .files-shell .finder-list-head,
+  .files-shell.is-finder .finder-table-shell .entry-row,
+  .files-shell .tree-row-grid {
+    grid-template-columns: minmax(0, 1fr) 4.8rem;
+  }
+  .files-shell .finder-col-btn.is-date,
+  .files-shell .finder-col-btn.is-kind,
+  .files-shell .finder-cell-date,
+  .files-shell .finder-cell-kind {
+    display: none;
+  }
+}
+
+.files-shell .list-media-dot {
+  width: 16px;
+  height: 16px;
+  border-radius: 4px;
+  flex-shrink: 0;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.22);
+}
+
+.files-shell .doc-card {
+  width: auto;
+  min-width: 28px;
+  height: 18px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  box-shadow: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  position: static;
+}
+
+.files-shell .doc-card::before {
+  content: none;
+  display: none;
+}
+
+.files-shell .doc-card-ext {
+  background: color-mix(in srgb, var(--badge-color) 17%, var(--panel-solid));
+  color: var(--text);
+  box-shadow: inset 0 -2px var(--badge-color);
+  font-size: 8.5px;
+  font-weight: 800;
+  line-height: 1;
+  padding: 3px 5px;
+  border-radius: 4px;
+  letter-spacing: 0.35px;
+  position: static;
+}
+
+.files-shell .kind-col-badge {
+  font-size: 12px;
+  color: var(--label2);
+  white-space: nowrap;
+}
+
+.files-shell .entry-row.selected .kind-col-badge {
+  color: rgba(255, 255, 255, 0.88);
+}
+
+/* 3. Sleek hairline Tab Strip (visible only when >1 tab or closed tabs exist) */
+.files-shell .files-tabbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  min-width: 0;
+  height: 31px;
+  padding: 0 10px;
+  background: var(--sidebar);
+  border-bottom: 0.5px solid var(--sep);
+  flex: none;
+}
+
+.files-shell .files-tabs-strip {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  flex: 1 1 auto;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.files-shell .files-tab-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--label2);
+  flex-shrink: 0;
+  max-width: 11rem;
+  transition: background var(--durF), color var(--durF);
+}
+
+.files-shell .files-tab-chip:hover:not(.active) {
+  background: var(--fill);
+  color: var(--label);
+}
+
+.files-shell .files-tab-chip.active {
+  background: var(--elev);
+  color: var(--label);
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.16);
+}
+
+.files-shell .files-tab-btn {
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font-size: 12px;
+  font-weight: 500;
+  padding: 3px 8px;
+  min-height: 22px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 9rem;
+}
+
+.files-shell .files-tab-close {
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font-size: 11px;
+  padding: 0 5px;
+  min-height: 20px;
+  opacity: 0.65;
+}
+
+.files-shell .files-tab-close:hover { opacity: 1; }
+
+.files-shell .files-tab-trailing {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
+}
+
+.files-shell .files-tab-action {
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--label2);
+  font-size: 12px;
+  font-weight: 600;
+  padding: 2px 7px;
+  min-height: 22px;
+}
+
+.files-shell .files-tab-action:hover {
+  background: var(--fill);
+  color: var(--label);
+}
+
+/* 4. Inline drawers & toast feedback (subtle, flush) */
+.files-shell .files-inline-drawer {
+  padding: 8px 14px;
+  border-bottom: 0.5px solid var(--sep);
+  background: var(--sidebar);
+}
+
+/* 5. Floating Glass Overlays (Quick Jump Ctrl+K & Batch Rename) */
+.files-shell .files-overlay-backdrop {
+  position: absolute;
+  inset: 0;
+  z-index: 35;
+  display: flex;
+  align-items: flex-start;
+  justify-content: center;
+  padding: 56px 16px 16px;
+  background: rgba(0, 0, 0, 0.28);
+}
+
+.files-shell .files-overlay-card {
+  width: min(32rem, 100%);
+  max-height: calc(100% - 16px);
+  overflow-y: auto;
+  border-radius: 12px;
+  border: 0.5px solid var(--glass-stroke, var(--sep));
+  background: var(--card, var(--panel-solid));
+  box-shadow: var(--shadow-pop);
+}
+
+.files-shell .files-overlay-card.is-wide {
+  width: min(38rem, 100%);
+}
+
+.files-shell .quick-jump-panel,
+.files-shell .batch-rename-panel {
+  display: grid;
+  gap: 10px;
+  padding: 12px 14px;
+  background: transparent;
+  border: 0;
+  min-width: 0;
+}
+
+.files-shell .quick-jump-bar {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.files-shell .quick-jump-bar input {
+  flex: 1 1 12rem;
+  min-width: 0;
+}
+
+.files-shell .quick-jump-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 2px;
+  max-height: 14rem;
+  overflow-y: auto;
+}
+
+.files-shell .quick-jump-item {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  text-align: left;
+  padding: 6px 8px;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--label);
+  font-size: 13px;
+  min-width: 0;
+}
+
+.files-shell .quick-jump-item:hover,
+.files-shell .quick-jump-item.active {
+  background: var(--tint);
+  color: #ffffff;
+}
+
+.files-shell .quick-jump-item:hover .qj-path,
+.files-shell .quick-jump-item.active .qj-path,
+.files-shell .quick-jump-item:hover .badge-chip,
+.files-shell .quick-jump-item.active .badge-chip {
+  color: rgba(255, 255, 255, 0.85);
+  border-color: rgba(255, 255, 255, 0.35);
+}
+
+.files-shell .qj-label { font-weight: 500; white-space: nowrap; }
+
+.files-shell .qj-path {
+  color: var(--label2);
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  margin-left: auto;
+}
+
+.files-shell .qj-empty { color: var(--label2); font-size: 12.5px; padding: 6px 4px; }
+
+.files-shell .batch-rename-head,
+.files-shell .batch-rename-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.files-shell .batch-rename-modes { display: flex; gap: 4px; flex-wrap: wrap; }
+
+.files-shell .batch-rename-fields {
+  display: grid;
+  gap: 8px;
+  grid-template-columns: repeat(auto-fit, minmax(min(9.5rem, 100%), 1fr));
+  align-items: end;
+}
+
+.files-shell .batch-check {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+  min-height: 30px;
+}
+
+.files-shell .batch-preview-list {
+  list-style: none;
+  margin: 0;
+  padding: 6px 8px;
+  display: grid;
+  gap: 4px;
+  max-height: 11rem;
+  overflow-y: auto;
+  border: 0.5px solid var(--sep);
+  border-radius: 8px;
+  background: var(--fill);
+}
+
+.files-shell .batch-preview-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-family: var(--font-mono);
+  font-size: 12px;
+  min-width: 0;
+}
+
+.files-shell .br-from,
+.files-shell .br-to {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  flex: 1 1 0;
+  min-width: 0;
+}
+
+.files-shell .br-arrow { color: var(--label2); flex-shrink: 0; }
+
+.files-shell .br-status {
+  flex-shrink: 0;
+  font-family: var(--font-sans);
+  font-size: 11px;
+  font-weight: 600;
+  padding: 1px 7px;
+  border-radius: 999px;
+  border: 0.5px solid var(--sep);
+  color: var(--label2);
+}
+
+.files-shell .br-status.is-ok { color: var(--ok); background: var(--ok-bg); border-color: var(--ok); }
+.files-shell .br-status.is-error { color: var(--danger); background: var(--danger-bg); border-color: var(--danger); }
+.files-shell .batch-summary { font-size: 12.5px; color: var(--label2); }
+
+/* 6. Floating Bottom Drop Zone Shelf Dock */
+.files-shell .files-shelf-dock {
+  position: absolute;
+  left: 14px;
+  right: 14px;
+  bottom: 34px;
+  z-index: 25;
+  pointer-events: none;
+  display: flex;
+  justify-content: center;
+}
+
+.files-shell .files-shelf-bar {
+  pointer-events: auto;
+  width: min(44rem, 100%);
+  display: grid;
+  gap: 8px;
+  padding: 10px 14px;
+  border-radius: 12px;
+  border: 0.5px solid var(--glass-stroke, var(--sep));
+  background: var(--glass-bg, var(--card));
+  -webkit-backdrop-filter: blur(var(--blur)) saturate(180%);
+  backdrop-filter: blur(var(--blur)) saturate(180%);
+  box-shadow: var(--shadow-pop);
+}
+
+.files-shell .shelf-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.files-shell .shelf-title-group {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  flex-wrap: wrap;
+  font-size: 13px;
+}
+
+.files-shell .shelf-sub { color: var(--label2); font-size: 12px; }
+.files-shell .shelf-actions { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+
+.files-shell .shelf-chip-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.files-shell .shelf-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 8px;
+  border: 0.5px solid var(--sep);
+  border-radius: 999px;
+  background: var(--elev);
+  font-size: 12px;
+  max-width: 15rem;
+}
+
+.files-shell .shelf-chip-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+.files-shell .shelf-chip-remove {
+  border: 0;
+  background: transparent;
+  color: var(--label2);
+  padding: 0 3px;
+  min-height: 18px;
+}
+
+/* 7. Flush Edge-to-Edge Split Pane (horizontal & vertical) */
+.files-shell .files-main.has-split {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 0;
+  padding: 0;
+  align-items: stretch;
+}
+
+.files-shell .files-main.has-split.has-split-vertical {
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr) minmax(0, 1fr);
+}
+
+.files-shell .files-main.has-split > .entry-pane {
+  padding: 14px 16px 24px;
+  min-width: 0;
+  min-height: 0;
+  overflow-y: auto;
+}
+
+.files-shell .split-pane {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px 16px 24px;
+  border: 0;
+  border-left: 0.5px solid var(--sep);
+  border-radius: 0;
+  background: var(--bg);
+  min-width: 0;
+  min-height: 0;
+  overflow-y: auto;
+}
+
+.files-shell .files-main.has-split.has-split-vertical .split-pane {
+  border-left: 0;
+  border-top: 0.5px solid var(--sep);
+}
+
+.files-shell .split-pane.is-active {
+  box-shadow: inset 0 2px 0 0 var(--tint);
+}
+
+.files-shell .split-pane-head,
+.files-shell .split-pane-nav,
+.files-shell .split-pane-actions,
+.files-shell .split-pane-subbar,
+.files-shell .split-transfer-bar {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  flex-wrap: wrap;
+  min-width: 0;
+}
+
+.files-shell .split-pane-head {
+  justify-content: space-between;
+  flex-wrap: nowrap;
+}
+
+.files-shell .split-pane-actions {
+  flex-wrap: nowrap;
+  flex-shrink: 0;
+}
+
+.files-shell .split-pane-actions button,
+.files-shell .split-pane-nav button {
+  height: 24px;
+  min-height: 24px;
+  padding: 0 8px;
+  border-radius: 6px;
+  border: 0.5px solid var(--sep);
+  background: var(--fill);
+  color: var(--label);
+  font-size: 11.5px;
+  font-weight: 500;
+  white-space: nowrap;
+}
+
+.files-shell .split-pane-nav button {
+  width: 24px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+}
+
+.files-shell .split-pane-actions button:hover,
+.files-shell .split-pane-nav button:hover {
+  background: var(--fill2);
+}
+
+.files-shell .split-pane-title {
+  font-size: 13px;
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-width: 11rem;
+}
+
+.files-shell .split-pane-path {
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  color: var(--label2);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  flex: 1 1 8rem;
+  min-width: 0;
+}
+
+.files-shell .split-pane-filter {
+  flex: 0 1 9.5rem;
+  height: 26px;
+  min-height: 26px;
+  font-size: 12px;
+  min-width: 0;
+}
+
+.files-shell .split-icon-grid {
+  grid-template-columns: repeat(auto-fill, minmax(88px, 1fr));
+  gap: 14px 8px;
+}
+
+.files-shell .split-entry-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 0;
+  border: 0.5px solid var(--sep);
+  border-radius: 9px;
+  overflow: hidden;
+}
+
+.files-shell .split-entry-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 5px 10px;
+  border-bottom: 0.5px solid var(--sep);
+  min-width: 0;
+}
+
+.files-shell .split-entry-row:last-child { border-bottom: 0; }
+.files-shell .split-entry-row:hover { background: var(--fill); }
+.files-shell .split-entry-row.selected { background: var(--tint); color: #ffffff; }
+
+.files-shell .split-entry-btn {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  text-align: left;
+  font-size: 13px;
+  padding: 2px 0;
+}
+
+.files-shell .split-entry-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex: 1 1 auto; min-width: 0; }
+.files-shell .split-entry-size { color: var(--label2); font-family: var(--font-mono); font-size: 11.5px; flex-shrink: 0; }
+.files-shell .split-entry-row.selected .split-entry-size { color: rgba(255, 255, 255, 0.85); }
+
+.files-shell .badge-chip {
+  font-family: var(--font-mono);
+  font-size: 10px;
+  font-weight: 700;
+  padding: 1px 5px;
+  border: 0.5px solid var(--sep);
+  border-radius: 4px;
+  color: var(--label2);
+  flex-shrink: 0;
+}
+
+/* Atlas Command Palette & Storage Analyzer */
+.files-shell .cmd-detail {
+  color: var(--label2);
+  font-size: 11.5px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.files-shell .cmd-kbd {
+  margin-left: auto;
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  padding: 1px 6px;
+  border-radius: 5px;
+  border: 0.5px solid var(--sep);
+  background: var(--fill);
+  color: var(--label2);
+  flex-shrink: 0;
+}
+
+.files-shell .quick-jump-item:hover .cmd-detail,
+.files-shell .quick-jump-item.active .cmd-detail,
+.files-shell .quick-jump-item:hover .cmd-kbd,
+.files-shell .quick-jump-item.active .cmd-kbd {
+  color: rgba(255, 255, 255, 0.88);
+  border-color: rgba(255, 255, 255, 0.3);
+  background: rgba(255, 255, 255, 0.16);
+}
+
+.files-shell .cmd-palette-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 11px;
+  color: var(--label2);
+  padding-top: 6px;
+  border-top: 0.5px solid var(--sep);
+}
+
+.files-shell .storage-panel {
+  display: grid;
+  gap: 12px;
+  padding: 14px 16px;
+  min-width: 0;
+}
+
+.files-shell .storage-sub {
+  margin: 2px 0 0;
+  font-size: 12px;
+  color: var(--label2);
+}
+
+.files-shell .storage-host-card,
+.files-shell .storage-section {
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+}
+
+.files-shell .storage-host-card {
+  padding: 10px 12px;
+  border-radius: 9px;
+  background: var(--fill);
+}
+
+.files-shell .storage-row-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 12.5px;
+  font-weight: 500;
+}
+
+.files-shell .storage-bar-track {
+  height: 10px;
+  border-radius: 999px;
+  background: var(--fill2);
+  overflow: hidden;
+  display: flex;
+  gap: 1px;
+}
+
+.files-shell .storage-bar-seg {
+  display: block;
+  height: 100%;
+  min-width: 3px;
+}
+
+.files-shell .storage-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 14px;
+  font-size: 12px;
+}
+
+.files-shell .storage-legend-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.files-shell .storage-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  flex-shrink: 0;
+}
+
+.files-shell .storage-label {
+  margin: 0;
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--label2);
+}
+
+.files-shell .storage-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 2px;
+  max-height: 13rem;
+  overflow-y: auto;
+}
+
+.files-shell .storage-file-row {
+  width: 100%;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 6rem 4.75rem;
+  align-items: center;
+  gap: 10px;
+  padding: 6px 8px;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--label);
+  font-size: 12.5px;
+  text-align: left;
+}
+
+.files-shell .storage-file-row:hover {
+  background: var(--fill);
+}
+
+.files-shell .storage-file-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.files-shell .storage-mini-bar {
+  height: 5px;
+  border-radius: 999px;
+  background: var(--fill2);
+  overflow: hidden;
+}
+
+.files-shell .storage-mini-fill {
+  display: block;
+  height: 100%;
+  background: var(--tint);
+  border-radius: inherit;
+}
+
+.files-shell .storage-mono {
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  color: var(--label2);
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+/* 8. iOS Mobile clean search pill & stacked split */
+.files-shell .ios-search-pill {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 36px;
+  padding: 0 12px;
+  border-radius: 10px;
+  background: var(--fill);
+  color: var(--label2);
+}
+
+.files-shell .ios-search-pill svg { width: 15px; height: 15px; flex-shrink: 0; }
+
+.files-shell .ios-search-pill input {
+  flex: 1 1 auto;
+  min-width: 0;
+  border: 0;
+  background: transparent;
+  color: var(--label);
+  font-size: 15px;
+  height: 100%;
+  min-height: 0;
+  padding: 0;
+}
+
+.files-shell .ios-search-pill input::placeholder { color: var(--label2); }
+
+.files-shell .finder-addr-form {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex: 1 1 10rem;
+  min-width: 0;
+}
+
+.files-shell .finder-addr-form input {
+  flex: 1 1 auto;
+  min-width: 0;
+  height: 26px;
+  font-family: var(--font-mono);
+  font-size: 12px;
+}
+
+@container (max-width: 760px) {
+  .files-shell .files-main.has-split {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .files-shell .split-pane {
+    border-left: 0;
+    border-top: 0.5px solid var(--sep);
+  }
+}
+
+.files-shell.is-ios-files .files-shelf-dock,
+.files-shell.is-android-files .files-shelf-dock {
+  position: static;
+  margin-top: 6px;
+}
+
+.files-shell.is-ios-files .files-tabbar,
+.files-shell.is-android-files .files-tabbar {
+  height: auto;
+  padding: 4px 0;
+  background: transparent;
+  border-bottom: 0;
+}

@@ -25,6 +25,8 @@ ARTIFACT_LOCK="$ROOT/security/managed-app-artifacts.env"
 [ -r "$ARTIFACT_LOCK" ] || { echo "missing managed-app artifact lock: $ARTIFACT_LOCK" >&2; exit 2; }
 # shellcheck source=security/managed-app-artifacts.env
 . "$ARTIFACT_LOCK"
+# shellcheck source=scripts/lib/managed-app-docker.sh
+. "$SCRIPT_DIR/lib/managed-app-docker.sh"
 
 validate_artifact_lock() {
   [[ "$HERMES_INSTALLER_URL" == "https://raw.githubusercontent.com/NousResearch/hermes-agent/$HERMES_INSTALLER_TAG/scripts/install.sh" ]] || return 1
@@ -42,6 +44,12 @@ validate_artifact_lock() {
 validate_artifact_lock || { echo "invalid managed-app artifact lock" >&2; exit 2; }
 
 APP="${1:-}"
+ACTION="${2:-install}"
+if [ "$#" -ge 2 ]; then
+  shift 2
+else
+  shift "$#"
+fi
 # loopback by default, deliberately. This runs on machines that are not mine: a
 # gateway bound to the LAN on someone's first install is an exposure they never
 # asked for. This host overrides it because Traefik has to reach the gateway.
@@ -57,7 +65,15 @@ log() { printf '\n=== %s\n' "$*"; }
 case "$APP" in
 hermes | openclaw | 9router | orca | t3 | n8n) ;;
 *)
-  echo "usage: managed-app-install <hermes|openclaw|9router|orca|t3|n8n>" >&2
+  echo "usage: managed-app-install <hermes|openclaw|9router|orca|t3|n8n> [install|update|uninstall]" >&2
+  exit 2
+  ;;
+esac
+
+case "$ACTION" in
+install | update | uninstall) ;;
+*)
+  echo "unsupported action '$ACTION' (expected install, update, or uninstall)" >&2
   exit 2
   ;;
 esac
@@ -67,13 +83,13 @@ esac
 # the user-bus preflight below would only create a false install dependency. Hand
 # off to the Docker adapter and stop here.
 if [ "$APP" = "9router" ]; then
-  exec "$(dirname "$0")/managed-app-9router" install
+  exec "$(dirname "$0")/managed-app-9router" "$ACTION" "$@"
 fi
 
 # Self-hosted n8n uses the pinned upstream Docker image bound to loopback 5678
 # with persistent state in ~/.n8n. Hand off before the systemd user-bus check.
 if [ "$APP" = "n8n" ]; then
-  exec "$(dirname "$0")/managed-app-n8n" install
+  exec "$(dirname "$0")/managed-app-n8n" "$ACTION" "$@"
 fi
 
 # Orca is the MSO-owned web/Node runtime installed as `mso-orca.service`. Its
@@ -82,14 +98,29 @@ fi
 # origin itself, so it must NOT run through the Hermes/OpenClaw preflight below
 # (which calls `loginctl enable-linger`). Dispatch before it and stop here.
 if [ "$APP" = "orca" ]; then
-  exec "$(dirname "$0")/managed-app-orca" install
+  exec "$(dirname "$0")/managed-app-orca" "$ACTION" "$@"
 fi
 
 # T3 Code is installed from its pinned standalone Linux release tarball and runs
 # as the loopback-only user unit `t3-code.service`. Its adapter verifies the user
 # bus and SHA-256 lock directly without changing linger or host access policy.
 if [ "$APP" = "t3" ]; then
-  exec "$(dirname "$0")/managed-app-t3" install
+  exec "$(dirname "$0")/managed-app-t3" "$ACTION" "$@"
+fi
+
+if [ "$ACTION" = "uninstall" ] && [ "${1:-}" = "--help" ]; then
+  echo "usage: managed-app-install $APP uninstall --yes [--dry-run]"
+  exit 0
+fi
+
+# A removal preview only prints the planned change. It must run before the
+# user-bus and Docker preflight, or the preview is unreachable on a host that
+# has neither, which is exactly when an operator wants to see the plan first.
+PREVIEW_UNINSTALL=0
+if [ "$ACTION" = "uninstall" ] && [ "${1:-}" = "--yes" ] && [ "${2:-}" = "--dry-run" ]; then
+  case "$APP" in
+    hermes|openclaw) PREVIEW_UNINSTALL=1 ;;
+  esac
 fi
 
 # Both apps are installed as systemd USER units, and `systemctl --user` finds the
@@ -138,7 +169,7 @@ HERMES_RUNTIME=native
 
 # Checked HERE, before ~20 minutes of downloading and compiling, because the last
 # step is the most expensive place to discover a missing environment variable.
-if command -v systemctl >/dev/null 2>&1; then
+if [ "$PREVIEW_UNINSTALL" != 1 ] && command -v systemctl >/dev/null 2>&1; then
   if ensure_user_bus; then
     log "user systemd bus: ${XDG_RUNTIME_DIR}/bus"
   elif [ "$APP" = "hermes" ] && docker_cli; then
@@ -155,7 +186,7 @@ runtime when Docker is available to the MSO service account.
 MSG
     exit 1
   fi
-else
+elif [ "$PREVIEW_UNINSTALL" != 1 ]; then
   if [ "$APP" = "hermes" ] && docker_cli; then
     HERMES_RUNTIME=docker
     log "systemd is unavailable; Hermes will use its pinned Docker runtime"
@@ -279,8 +310,25 @@ WRAPPER
   chmod 755 "$wrapper"
 }
 
+# Any digest of the reviewed repository counts: after a pin bump the running container
+# still carries the PREVIOUS digest, and that is exactly the one an update replaces.
+hermes_container_is_managed() {
+  local reference
+  for reference in \
+    "$("${DOCKER[@]}" inspect --format '{{.Config.Image}}' hermes 2>/dev/null || true)" \
+    "$("${DOCKER[@]}" inspect --format '{{index .Config.Labels "io.mso.source-image"}}' hermes 2>/dev/null || true)"; do
+    [[ "$reference" != "${HERMES_IMAGE_REF%@*}@sha256:"* ]] || return 0
+  done
+  return 1
+}
+
 install_hermes_docker() {
   docker_cli || { echo "Docker is unavailable to $(id -un)" >&2; return 1; }
+  recover_parked_container hermes
+  if container_exists hermes && ! hermes_container_is_managed; then
+    echo "a container named 'hermes' already exists with an unrelated image; refusing to replace it" >&2
+    return 1
+  fi
   mkdir -p "$HOME/.hermes"
   persist_hermes_provider_key
   prepare_hermes_runtime_image
@@ -297,16 +345,9 @@ install_hermes_docker() {
     "$HERMES_RUNTIME_IMAGE" config set terminal.cwd "$HOME" >/dev/null
   install_hermes_cli_wrapper
 
-  if "${DOCKER[@]}" container inspect hermes >/dev/null 2>&1; then
-    local source_label configured_image
-    configured_image="$("${DOCKER[@]}" inspect --format '{{.Config.Image}}' hermes 2>/dev/null || true)"
-    source_label="$("${DOCKER[@]}" inspect --format '{{index .Config.Labels "io.mso.source-image"}}' hermes 2>/dev/null || true)"
-    if [ "$configured_image" != "$HERMES_IMAGE_REF" ] && [ "$configured_image" != "$HERMES_RUNTIME_IMAGE" ] && [ "$source_label" != "$HERMES_IMAGE_REF" ]; then
-      echo "a container named 'hermes' already exists with an unrelated image; refusing to replace it" >&2
-      return 1
-    fi
+  if container_exists hermes; then
     log "reconciling existing Hermes container"
-    "${DOCKER[@]}" rm -f hermes >/dev/null
+    begin_container_replace hermes
   fi
 
   log "starting Hermes gateway + dashboard on loopback"
@@ -333,6 +374,7 @@ install_hermes_docker() {
   local i running
   for i in $(seq 1 90); do
     if curl -fsS -o /dev/null --max-time 3 "http://127.0.0.1:${HERMES_DASHBOARD_PORT:-9119}/api/health"; then
+      accept_container_replace
       log "Hermes Docker dashboard is answering on ${HERMES_DASHBOARD_PORT:-9119}"
       return 0
     fi
@@ -344,6 +386,7 @@ install_hermes_docker() {
     fi
     sleep 2
   done
+  keep_container_replace
   echo "Hermes container is running but /api/health did not answer within 180s" >&2
   "${DOCKER[@]}" logs --tail 80 hermes >&2 || true
   return 1
@@ -388,10 +431,11 @@ install_hermes() {
   #
   # Tested by running the launcher, not by stat-ing the venv: a half-built venv
   # has an executable python and imports nothing.
-  if hermes_cmd 2>/dev/null && "${HERMES_CMD[@]}" --version >/dev/null 2>&1; then
-    log "hermes is already installed and runnable — skipping the upstream installer"
+  if [ "$ACTION" != "update" ] && hermes_cmd 2>/dev/null && "${HERMES_CMD[@]}" --version >/dev/null 2>&1; then
+    log "hermes is already installed and runnable, skipping the upstream installer"
     printf 'found: %s\n' "$("${HERMES_CMD[@]}" --version 2>/dev/null | head -1)"
   else
+    echo "[appdeck] step=apply Applying pinned Hermes release ($HERMES_INSTALLER_TAG)"
     log "running the installer (non-interactive)"
     # --non-interactive makes it skip every stage that would ask (install.sh:3211).
     # It pulls uv, Python, Node and ffmpeg itself; sudo is used only to apt-get git
@@ -462,7 +506,7 @@ UNIT
   # because `$USER` (which this used to read) is not guaranteed to be set in a
   # systemd child, while `id -un` always is.
   ensure_user_bus || {
-    echo "cannot reach the user systemd bus — see the preflight message above" >&2
+    echo "cannot reach the user systemd bus, see the preflight message above" >&2
     return 1
   }
   systemctl --user daemon-reload
@@ -490,7 +534,7 @@ UNIT
   # a first start compiles the web UI with vite and can genuinely outrun 180 s on a
   # small VPS, and failing that install would be just as wrong as passing a dead one.
   if systemctl --user is-active --quiet hermes-dashboard.service; then
-    echo "dashboard has not answered within 180s but its service is running — it is still building." >&2
+    echo "dashboard has not answered within 180s but its service is running, it is still building." >&2
     echo "watch it with: journalctl --user -u hermes-dashboard -f" >&2
     return 0
   fi
@@ -534,12 +578,16 @@ hermes_cmd() {
 }
 
 # -------------------------------------------------------------- openclaw ----
-install_openclaw() {
-  local tmp tarball actual openclaw installed_version
+# Download, verify and install the pinned tarball. ONE global-install call site for the
+# whole script keeps Scorecard PinnedDependenciesID (alert #209) green. Pass "--apply-step"
+# to emit the update flow's step echo between verification and installation.
+openclaw_install_verified() {
+  local tmp tarball actual apply_step="${1:-}"
   tmp="$(mktemp -d)"
-  trap 'rm -rf "$tmp"' RETURN
+  # Trap is function-scoped, so clear it once it runs: otherwise RETURN in this helper
+  # stays armed for every caller's return, where "$tmp" is unbound under `set -u`.
+  trap 'rm -rf "$tmp"; trap - RETURN' RETURN
 
-  log "installing the pinned OpenClaw CLI ($OPENCLAW_VERSION)"
   # Verify the exact package bytes before npm can execute lifecycle hooks.
   tarball="$(cd "$tmp" && npm pack "openclaw@$OPENCLAW_VERSION" --silent)"
   [ -n "$tarball" ] && [ -f "$tmp/$tarball" ] || { echo "OpenClaw package download failed" >&2; return 1; }
@@ -548,7 +596,17 @@ install_openclaw() {
     echo "OpenClaw tarball integrity check failed" >&2
     return 1
   }
+  if [ "$apply_step" = "--apply-step" ]; then
+    echo "[appdeck] step=apply Installing verified OpenClaw tarball"
+  fi
   npm install -g "$tmp/$tarball"
+}
+
+install_openclaw() {
+  local openclaw installed_version
+
+  log "installing the pinned OpenClaw CLI ($OPENCLAW_VERSION)"
+  openclaw_install_verified || return 1
 
   openclaw="$(openclaw_bin)"
   installed_version="$("$openclaw" --version 2>/dev/null | head -1)"
@@ -571,7 +629,7 @@ install_openclaw() {
     xai) auth=(--auth-choice xai-api-key --secret-input-mode ref) ;;
     deepseek) auth=(--auth-choice deepseek-api-key --secret-input-mode ref) ;;
     *)
-      echo "unknown provider '$PROVIDER' — refusing credentialed install" >&2
+      echo "unknown provider '$PROVIDER', refusing credentialed install" >&2
       return 1
       ;;
     esac
@@ -616,9 +674,76 @@ openclaw_bin() {
   fi
 }
 
-case "$APP" in
-hermes) install_hermes ;;
-openclaw) install_openclaw ;;
+update_openclaw() {
+  local openclaw installed_version
+
+  echo "[appdeck] step=download Downloading pinned OpenClaw release ($OPENCLAW_VERSION)"
+  log "reconciling the pinned OpenClaw CLI ($OPENCLAW_VERSION)"
+  openclaw_install_verified --apply-step || return 1
+
+  openclaw="$(openclaw_bin)"
+  installed_version="$("$openclaw" --version 2>/dev/null | head -1)"
+  printf '%s' "$installed_version" | grep -Fq "$OPENCLAW_VERSION" || {
+    echo "installed OpenClaw version does not match lock: $installed_version" >&2
+    return 1
+  }
+
+  echo "[appdeck] step=health Restarting OpenClaw service"
+  if command -v systemctl >/dev/null 2>&1 && ensure_user_bus; then
+    systemctl --user restart openclaw-gateway.service 2>/dev/null || "$openclaw" gateway restart >/dev/null 2>&1 || true
+  else
+    "$openclaw" gateway restart >/dev/null 2>&1 || true
+  fi
+  echo "[appdeck] step=ready OpenClaw $OPENCLAW_VERSION is ready"
+}
+
+uninstall_fallback() {
+  local dry=0
+  [ "${1:-}" = "--yes" ] || { echo "uninstall requires --yes" >&2; exit 2; }
+  if [ "${2:-}" = "--dry-run" ]; then dry=1; fi
+  if [ "$APP" = "hermes" ]; then
+    if [ "$dry" = 1 ]; then
+      echo "would stop and remove MSO-managed Hermes services/container (keeping ~/.hermes data)"
+      return 0
+    fi
+    echo "[appdeck] step=apply Removing Hermes services and runtime (keeping ~/.hermes data)"
+    if command -v systemctl >/dev/null 2>&1 && ensure_user_bus; then
+      for unit in hermes-dashboard.service hermes-gateway.service; do
+        systemctl --user disable --now "$unit" >/dev/null 2>&1 || true
+        rm -f "$HOME/.config/systemd/user/$unit"
+      done
+      systemctl --user daemon-reload >/dev/null 2>&1 || true
+    fi
+    if docker_cli && container_exists hermes; then
+      if hermes_container_is_managed; then
+        "${DOCKER[@]}" rm -f hermes hermes.mso-previous >/dev/null 2>&1 || true
+      else
+        echo "left the container named 'hermes' alone: its image is not the one MSO installs" >&2
+      fi
+    fi
+    rm -f "$HOME/.local/bin/hermes"
+    echo "[appdeck] step=ready Hermes runtime removed (kept ~/.hermes)"
+    return 0
+  fi
+  if [ "$dry" = 1 ]; then
+    echo "would stop and disable openclaw-gateway.service (keeping ~/.openclaw data)"
+    return 0
+  fi
+  echo "[appdeck] step=apply Stopping and removing OpenClaw service (keeping ~/.openclaw data)"
+  if command -v systemctl >/dev/null 2>&1 && ensure_user_bus; then
+    systemctl --user disable --now openclaw-gateway.service >/dev/null 2>&1 || true
+    rm -f "$HOME/.config/systemd/user/openclaw-gateway.service"
+    systemctl --user daemon-reload >/dev/null 2>&1 || true
+  fi
+  echo "[appdeck] step=ready OpenClaw service removed (kept ~/.openclaw)"
+}
+
+case "${APP}:${ACTION}" in
+hermes:install | hermes:update) install_hermes ;;
+openclaw:install) install_openclaw ;;
+openclaw:update) update_openclaw ;;
+hermes:uninstall | openclaw:uninstall) uninstall_fallback "$@" ;;
 esac
 
-log "$APP install finished"
+echo "[appdeck] step=ready $APP $ACTION finished"
+log "$APP $ACTION finished"

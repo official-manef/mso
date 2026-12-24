@@ -24,13 +24,15 @@ export async function copyPinned(source: string, destination: string): Promise<v
     const dir = await pinDirectory(source, true);
     try {
       const real = await descriptorPath(dir.handle, true);
-      await fs.mkdir(destination, { mode: stat.mode & 0o777 }).catch((error: NodeJS.ErrnoException) => { if (error.code !== "EEXIST") throw error; });
+      const created = await fs.mkdir(destination, { mode: 0o700 }).then(() => true, (error: NodeJS.ErrnoException) => { if (error.code !== "EEXIST") throw error; return false; });
       const dest = await pinDirectory(destination, true);
       try {
         for (const name of await fs.readdir(`/proc/self/fd/${dir.handle.fd}`)) {
           if (isAppSecret(path.join(real, name))) continue;
           await copyPinned(await dir.child(name), await dest.child(name));
         }
+        // After the children, so a read-only source directory can still be filled.
+        if (created) await dest.handle.chmod(stat.mode & 0o777);
       } finally { await dest.handle.close(); }
     } finally { await dir.handle.close(); }
     return;
@@ -38,7 +40,7 @@ export async function copyPinned(source: string, destination: string): Promise<v
   if (stat.isSymbolicLink()) {
     // Copy the link itself; later reads still enforce the target's credential/root boundary.
     const link = await fs.readlink(source);
-    const target = path.isAbsolute(link) ? link : path.resolve(/* turbopackIgnore: true */ await fs.realpath(/* turbopackIgnore: true */ path.dirname(source)), link);
+    const target = path.isAbsolute(link) ? link : path.resolve(await fs.realpath(path.dirname(source)), link);
     const tmp = `${destination}.tmp-${randomUUID()}`;
     try { await fs.symlink(target, tmp); await fs.rename(tmp, destination); }
     finally { await fs.unlink(tmp).catch(() => undefined); }
@@ -60,6 +62,7 @@ export async function copyPinned(source: string, destination: string): Promise<v
         offset += bytesWritten;
       }
     }
+    await output.chmod(stat.mode & 0o777); // the requested open mode is masked by the service umask
     await output.close();
     await fs.rename(tmp, destination);
   } finally {

@@ -3,7 +3,7 @@ import { createAgentSession } from "@/lib/agent/session-store";
 import type { WorkflowGraphNode } from "@/lib/contracts/workflow-graph";
 import type { CapabilityTool } from "@/lib/capabilities/tool";
 import type { CapabilityRuntime } from "@/lib/capabilities/runtime";
-import { listWorkflowGraphTriggerSources } from "./graph-store";
+import { getWorkflowGraph, listWorkflowGraphTriggerSources } from "./graph-store";
 import { scheduleBucket } from "./schedule";
 import { startWorkflowGraph, workflowGraphRunId } from "./graph-engine";
 import { readWorkflowGraphRun, readWorkflowGraphScheduleClaim } from "./graph-run-store";
@@ -22,6 +22,7 @@ async function runScheduled(principal: string, owner: string, graph: Awaited<Ret
   const scheduledAt = mode === "runAt" ? bucket.slice("runAt:".length) : new Date(Math.floor(now.getTime() / 60000) * 60000).toISOString();
   const session = await createAgentSession(principal, "cli", { title: `Schedule: ${graph.name}`, titleSource: "auto" });
   const context = { principal, actor: principal, sessionId: session.id, scope: "exec" as const, ...(capabilities ? { capabilities } : {}) };
+  if ((await getWorkflowGraph(principal, graph.id))?.revision !== graph.revision) return false;
   await startWorkflowGraph(graph, { trigger: { type: "schedule", nodeId: node.id, bucket, at: scheduledAt } }, idempotency, context, resolve, principal, { type: "schedule", nodeId: node.id, receivedAt: now.toISOString(), scheduleMode: mode, scheduledAt });
   return true;
 }
@@ -45,7 +46,17 @@ export function startWorkflowScheduler(resolve: Resolver, capabilities?: Capabil
   g.__msoWorkflowScheduler = setInterval(() => void tickWorkflowScheduler(resolve, new Date(), capabilities), 15_000);
   g.__msoWorkflowScheduler.unref();
 }
-export async function findActiveWebhookSource(graphId:string,nodeId:string){for(const source of await listWorkflowGraphTriggerSources()){if(source.graph.id!==graphId)continue;const node=source.graph.nodes.find((row)=>row.id===nodeId&&row.type==="webhook"&&!row.disabled);if(node)return{...source,node};}return null;}
+type WebhookSource = Awaited<ReturnType<typeof listWorkflowGraphTriggerSources>>[number] & { node: WorkflowGraphNode };
+/** Graph ids are unique per device only, so an imported copy can share one. `accept` picks the source the caller can authenticate to. */
+export async function findActiveWebhookSource(graphId: string, nodeId: string, accept?: (source: WebhookSource) => Promise<boolean>): Promise<WebhookSource | null> {
+  const matches: WebhookSource[] = [];
+  for (const source of await listWorkflowGraphTriggerSources()) {
+    const node = source.graph.id === graphId ? source.graph.nodes.find((row) => row.id === nodeId && row.type === "webhook" && !row.disabled) : undefined;
+    if (node) matches.push({ ...source, node });
+  }
+  if (accept && matches.length > 1) for (const match of matches) if (await accept(match)) return match;
+  return matches[0] ?? null;
+}
 
 type ChannelBinding = { owner: string; nodeId: string; revision: string };
 export async function reviewedChannelBinding(graphId: string, channelId: string): Promise<ChannelBinding> {

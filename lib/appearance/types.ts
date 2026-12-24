@@ -1,6 +1,7 @@
-import type { CSSProperties } from "react";
 import type { ImageValue } from "@/lib/contracts/image";
 import type { LiveWallpaper, Wallpaper } from "./wallpapers";
+
+type CSSProperties = Record<string, string | number | undefined>;
 
 export type Theme = "light" | "dark";
 // Wallpaper keys + the .wp-* classes are the wallpapers.ts registry (SSOT).
@@ -48,8 +49,7 @@ export type Appearance = {
   wallpaper: Wallpaper;
   wallpaperImage: ImageValue | null;
   wallpaperStyle?: CSSProperties;
-  /** Live/interactive wallpaper (TSX component id or sandboxed HTML). Wins over
-   *  both the custom image and the preset when set. */
+  /** Stored wallpaper value. Only built-in effects render in the Svelte shell. */
   liveWallpaper: LiveWallpaper | null;
   reduceGlass: boolean;
   device: Device;
@@ -89,7 +89,7 @@ export const TWEAK_DEFAULTS: Tweaks = {
     // A fresh visitor lands on MOCK: the shell is public (no sign-in wall) and
     // browses safe in-browser data. The owner signs in (Settings → Server) to
     // unlock live host access; that selects the "vps" target + flips mode. Live
-    // is also force-gated on an authenticated session in lib/os-api, so a stored
+    // is also force-gated on an authenticated session server-side, so a stored
     // "live" from a since-signed-out owner still resolves to mock (no 401 spray).
     mode: "mock",
     url: "",

@@ -4,6 +4,11 @@
 > sidecar and manual deploy instructions are intentionally not used here.
 
 
+## `mso update` says the checkout must be on main (current: detached HEAD)
+
+This is normal for a default install, which stays on an exact pinned release. Run the one-line
+installer again to get the next release. To follow `main` instead, run it once with `--ref main`.
+
 ## `mso update` says local `main` diverged from `origin/main`
 
 This is a Git safety stop, not a systemd failure. MSO refuses to overwrite local commits. Use:
@@ -22,6 +27,34 @@ mso web --local --print
 ```
 
 Then verify `http://127.0.0.1:4005/api/health` (or the configured loopback port). Public HTTPS is a separate layer: Cloudflare is optional; Tailscale Serve, a reverse proxy, or another externally managed HTTPS endpoint can be used instead.
+
+## `git fetch` or `git pull` fails with "couldn't find remote ref"
+
+A narrow per-branch fetch refspec is left over in `.git/config`. `git remote add` only ever
+writes the wildcard refspec `+refs/heads/*:refs/remotes/origin/*`, so any line pinned to one
+branch name came from tooling that added it. When that branch is later deleted on the remote,
+Git refuses the whole fetch:
+
+```text
+fatal: couldn't find remote ref refs/heads/<deleted-branch>
+```
+
+This is not a network or credential failure, and `git fetch origin main` alone still works,
+which makes it easy to misdiagnose. It breaks every wildcard fetch and every `git pull`.
+
+`mso doctor` names it:
+
+```text
+FAIL  git fetch refspecs — narrow refspecs pin deleted branches (<branch>), so every git fetch/pull fails
+```
+
+Repair it with the supported path, which rewrites each narrow refspec back to the wildcard
+(the wildcard is a superset, so nothing fetchable becomes unreachable):
+
+```bash
+mso doctor --fix
+git fetch --prune origin
+```
 
 ## Login & sessions
 
@@ -65,7 +98,7 @@ existing device role still requires the explicit `mso device role` command.
 ### How do I update when the web UI / port 4005 is down?
 
 Run `mso update`. The CLI updater reads/fetches `origin/main` directly and does not need the MSO API.
-On WSL without an active service it verifies and builds the clean updated checkout. Every gateway-owned fallback runtime for that canonical checkout is inventoried and quiesced before `.next` changes, then restored afterward while active tunnel identities are preserved. Checkout-scoped private deployment receipts/restart markers
+On WSL without an active service it verifies and builds the clean updated checkout. Every gateway-owned fallback runtime for that canonical checkout is inventoried and quiesced before production build artifacts change, then restored afterward while active tunnel identities are preserved. Checkout-scoped private deployment receipts/restart markers
 survive partial failures, so rerunning the same `mso update` retries dependency/build/restart work even
 when Git HEAD already equals `origin/main`. Offline transactions are serialized; do not remove the
 owner-only update-state directory just to bypass a pending recovery. Recovery intent is written before
@@ -95,7 +128,7 @@ without fetching or rewriting Git history.
 ### Re-running the installer while MSO is already running
 
 Supported reruns now use the same checkout-wide mutation boundary as self-update before dependency install
-or `.next` build. A same-checkout service is quiesced and refreshed as part of the installer lifecycle;
+or production build. A same-checkout service is quiesced and refreshed as part of the installer lifecycle;
 gateway-owned WSL/no-systemd fallbacks are inventoried, stopped and restored afterward with their original
 env-file identities. A service from another checkout, an unowned loopback runtime, or `--no-service` against
 an active same-checkout service is refused before mutation.
@@ -109,8 +142,8 @@ by the installer) instead of letting a secondary clone rebuild itself and restar
 ### `mso update` says the selected loopback runtime is not safely update-owned
 
 MSO found a healthy loopback responder while `mso.service` is inactive, but that process is not
-recorded as a gateway-owned fallback runtime. This is commonly a manual `bun run start`/`next start`.
-Stop that manual runtime first, then rerun `mso update`. MSO refuses here before dependency or `.next`
+recorded as a gateway-owned fallback runtime. This is commonly a manual `bun run start` / `scripts/server.mjs` process.
+Stop that manual runtime first, then rerun `mso update`. MSO refuses here before dependency or build-tree
 mutation rather than rebuilding underneath a process that is actively serving the old build.
 
 ### `mso update` says a gateway-owned runtime predates env identity
@@ -124,8 +157,8 @@ state. Do not delete the private restore/update state to bypass this check.
 
 ### `mso gateway start` says an offline update is mutating this checkout
 
-This is an intentional safety exclusion. Every in-place `mso update` (service-active or offline) holds the checkout-wide runtime lock while `.next` can change, so `mso web`, onboarding fallback, gateway runtime recovery, and `mso service start/restart` cannot start
-Next from a partially-mutated build. Let the update finish, then rerun the same gateway/web/service command.
+This is an intentional safety exclusion. Every in-place `mso update` (service-active or offline) holds the checkout-wide runtime lock while production build artifacts can change, so `mso web`, onboarding fallback, gateway runtime recovery, and `mso service start/restart` cannot start
+MSO from a partially-mutated build. Let the update finish, then rerun the same gateway/web/service command.
 `mso deploy` uses the same runtime-quiesce lifecycle and requires the active service to belong to the
 checkout invoking the command.
 
@@ -171,7 +204,7 @@ for full Terminal behavior. `mso gateway status` labels a Quick Tunnel as tempor
 
 ### `mso gateway stop` leaves my manually-started MSO runtime running
 
-Expected. The gateway only stops a Next runtime when it launched that exact loopback process and
+Expected. The gateway only stops an MSO runtime when it launched that exact loopback process and
 recorded it as gateway-owned. An existing systemd/manual runtime is outside the gateway lifecycle.
 This prevents `stop` from terminating an unrelated or pre-existing process. If an update/installer is in
 flight, user-facing `mso gateway stop` waits for that checkout transaction to finish restoring its recorded
@@ -215,8 +248,8 @@ instead of silently drifting.
 
 ### UI is unstyled or JS/CSS chunks 404 after deploy
 
-The running `next start` process and on-disk `.next` tree do not match. Do **not** keep
-mutating the live `.next` tree manually. After any active updater/finalizer has finished,
+The running server process and on-disk `frontend/svelte/build` assets do not match. Do **not** keep
+mutating the live build tree manually. After any active updater/finalizer has finished,
 run the supported recovery rebuild:
 
 ```bash
@@ -229,11 +262,11 @@ build/restart sequence.
 
 ### Build runs out of memory
 
-A Next production build can need multiple GiB. Add swap or raise the Node heap for the
-build process, then run the supported build/release path again. Do not restart a healthy
+A production Svelte/Rust build on a 512 MiB host benefits from swap (1 GiB swap recommended).
+Add swap or raise the Node heap for the build process, then run the supported build/release path again. Do not restart a healthy
 old service after a failed build.
 
-### "Another next build process is already running"
+### "Another build/deploy process owns this checkout"
 
 First confirm a release/self-update is not actually active. Multiple simultaneous builds
 against the production checkout are unsafe. If no process owns the build and only a stale
@@ -324,11 +357,18 @@ That is the expected idle state. The user unit is intentionally not enabled at b
 a finite lease. The human-facing Browser app may start it from Browser/Settings when needed.
 Agent website audits should normally use the verified `camoufox-browse` automation skill with a disposable profile instead, so the persistent logged-in VNC session can remain off.
 
+### Browser turned itself off
+
+The launcher stops the session once no viewer has been connected for `CAMOUFOX_IDLE_STOP_SEC`
+seconds (default 1800) and logs `no viewer for <n>s, stopping`. Start it again from the Browser
+app; tabs are restored. Set the variable to `0` in a unit drop-in to keep only the
+`RuntimeMaxSec` lease.
+
 ### Browser reports secure embedding is unavailable
 
 The Browser requires a reserved split-origin host. Configure
-`NEXT_PUBLIC_MANAGED_APP_HOST_TEMPLATE` and `OS_SESSION_COOKIE_DOMAIN`, then provision DNS/TLS
-for the resolved Camoufox host (for example `camoufox.mso.example.com`). Do not restore the old
+`OS_PUBLIC_ORIGIN`, or `CAMOUFOX_VIEWER_ORIGIN` for a host you choose, then provision DNS/TLS
+for the resolved Camoufox host (for example `camoufox.example.com`). Do not restore the old
 same-origin `/camoufox-vnc/*` route; it is a deliberate 404 security boundary.
 
 ### noVNC loads but the viewer reports missing metadata/assets
@@ -340,7 +380,8 @@ webroot is rebuilt from the installed noVNC package.
 ### Camoufox starts with no saved logins
 
 Verify `CAMOUFOX_PROFILE` points at the persistent profile under the user's local share tree,
-not a cache directory. Stop the session before restoring the profile/session backup. Treat
+not a cache directory. If the unit sets `CAMOUFOX_PROFILE_NAME`, the session uses that sibling
+profile (and its own `session-backup-<name>` snapshots); the journal logs which profile started. Stop the session before restoring the profile/session backup. Treat
 the profile as account credentials: it can contain live cookies.
 
 ### Browser is slow on mobile
@@ -366,14 +407,13 @@ management/log/update actions remain under Details.
 
 Verify the loopback dashboard first (`curl http://127.0.0.1:20128/api/version`). The
 `*.mso...` route belongs to optional split-origin embedding and has independent DNS/TLS,
-`OS_SESSION_COOKIE_DOMAIN`, build-time host-template and re-login requirements. A `401` from
+build-time host-template and sign-in requirements. A `401` from
 that host does not mean the 9Router container is down.
 
 ### App is healthy but dashboard is not embedded
 
 Embedded dashboards are opt-in. Confirm
-`NEXT_PUBLIC_MANAGED_APP_HOST_TEMPLATE` and `OS_SESSION_COOKIE_DOMAIN`, DNS/TLS for the
-explicit app hosts, and sign in again after changing the cookie domain. With those variables
+`NEXT_PUBLIC_MANAGED_APP_HOST_TEMPLATE` and DNS/TLS for the explicit app hosts. With that variable
 unset, no vendor iframe is served by design. A direct 9Router public-IP UI exists only when
 `NINE_ROUTER_EXPOSE_PUBLIC=1` was deliberately configured.
 
@@ -433,6 +473,64 @@ listener. Expand **Advanced OAuth settings**
 and compare the URLs if one badge is red. A proxy/domain mismatch is more likely than a token
 problem because this probe intentionally runs before OAuth authorization.
 
+### Check the running Rust host
+
+If a modern MCP request fails with `-32020`, inspect the mismatch category.
+A missing protocol header alongside body version `2026-07-28` means Bun
+received different values. A stale Rust proxy is one possible cause.
+Neither a healthy `/api/health` nor a successful `GET /mcp` tests POST routing.
+
+1. Identify the installed checkout and the listener serving the affected
+   connector. Compare the intended release with `git rev-parse HEAD` and
+   `mso update status`. The `buildSha` at `/api/health` identifies Bun.
+   When upgrading from an older updater, run these checks from the updated
+   checkout even if the previous script reported `UPDATE OK`.
+2. For hybrid mode, check `GET /healthz` on the actual Rust loopback listener.
+   Expect `runtime` equal to `mso-shell-host` and compare its `buildSha`
+   with the full release SHA. A missing or null value leaves the build unproven.
+3. From that checkout run `node scripts/lib/rust-runtime.mjs`. On Linux the
+   check compares the running image via `/proc/<pid>/exe` with
+   `rust-shell/target/release/mso-shell-host` for hosts serving the checkout's
+   `frontend/svelte/build`. It checks native health on the process's own
+   loopback socket. Replacing a file can leave the old image running.
+   A standalone installation may have no native host. For custom asset roots,
+   other process namespaces or external proxies, verify the serving process
+   with its owner. An empty local inventory cannot establish their identity.
+4. If the artifact is stale, the operator can rebuild the selected clean
+   release with `mso update --rebuild` and Cargo available. An independently
+   supervised host needs replacement through its own supervisor. Check the
+   running image again before retrying the connector.
+   On a current install, `rust-shell/target/release/mso-shell-host --build-sha`
+   prints the revision of the file on disk. An older binary may lack this option.
+5. After a change, verify an authorized read through the original connector.
+   On cockpit `/mcp`, preserve `MCP-Protocol-Version`, `Mcp-Method` and
+   `Mcp-Name` where required. Keep mismatches as errors. Do not synthesize
+   headers or forward them to managed apps, login or OAuth endpoints.
+
+#### Restart the Rust shell on future updates
+
+On Linux, the owner can run `mso update --rust-restart on` once for a checkout
+served by a single active `mso-shell-host.service` in the user systemd manager.
+This permits a brief MCP interruption during verified updates. The setting
+defaults to off. Run `mso update --rust-restart off` to revoke it. Neither
+command starts an update or changes the nightly timer. Use the same private
+update-state directory as the updater.
+
+An update first checks the service, working directory, release path, user
+and listening socket. After the build and gateway restoration, the installed
+binary must report the full checkout revision. If the same service process
+still holds the replaced image, the updater requests one `try-restart`. It
+never starts an inactive unit. Final verification checks the original port,
+release inode and native health before clearing the pending listener record.
+An unexpected supervisor or ambiguous inventory requires manual inspection.
+
+When upgrading from a version without this option, the previous updater is
+already running. Verify the new file first. If the old image is still running,
+have the owner restart the confirmed unit once, then recheck the native health,
+`mso update status` and the connector. Enable the option for later updates
+only after installing the new binary. Custom supervisors remain operator-managed.
+   Share only the revision, check outcome and mismatch category.
+
 ### `/mcp` or OAuth discovery returns 404
 
 `OS_MCP_ENABLED=1` is not active in the running service (or demo mode forced MCP off).
@@ -469,6 +567,48 @@ validated. Reattach/regenerate the file instead of supplying an arbitrary public
 
 Check the scan report. Project and skill enumeration are bounded; if `truncated:true`,
 continue with the returned cursor instead of concluding absence.
+
+### "security store is busy"
+
+MSO could not take the lock on one of its private JSON files within a few seconds. The message says
+what happened to your request, and MCP clients get the same facts in `_meta["mso/error"]`:
+
+| Field | Meaning |
+| --- | --- |
+| `outcome=not_started` | The command or workflow never began. |
+| `outcome=no_change` | A read was refused. Nothing changed. |
+| `outcome=unknown` | Part of the work may have been done. Check the current state before you repeat it. |
+| `reason=active_owner` | A running process holds the lock. |
+| `reason=contended` | The time budget expired without identifying a primary owner or an abandoned guard. This is not proof of parallel callers or of a stale lock. |
+| `reason=abandoned_guard` | A process was interrupted while it was taking the lock. Waiting does not help. |
+| `retryable=true` | Wait 2 seconds and try again, at most 3 times. |
+
+`mso_browser` status and plain file reads do not use this lock. They can work while `workflow_start`
+and shell commands are refused, because those two first prepare the session's artifact folder
+(`category=session_artifacts`). This concerns the session artifact lease, not the GitHub credential.
+A healthy status read therefore does not prove that workflows can start.
+
+New acquisitions write and sync a private staging record before publishing the recovery guard. A
+storage failure before that publication fails the request without leaving a new guard. This does
+not clear an existing guard or change the fail-closed rule after a crash during acquisition.
+
+If it keeps happening, look for the reported `ref` in the server log, then list the lock files. Both
+commands read names and ages only:
+
+```bash
+journalctl --user -u mso.service --since "1 hour ago" | grep "security-store"
+```
+
+```bash
+find ~/.mso -name "*.lock" -mmin +5 -o -name "*.lock.recovery" -mmin +5
+```
+
+An empty list only means no lock met that age filter when checked. A `.lock` whose process has ended is recovered
+by the next caller. A `.lock.recovery` file is never removed automatically, because removing it while
+another process is working could undo a revocation. To clear one, stop MSO, make sure no `mso` command
+is running, delete only that `.lock.recovery` file, and start MSO again. Never delete the JSON file next
+to it. If no lock file is listed and the message returns every time, it is not a busy lock: run
+`mso doctor`.
 
 ## Where to look next
 

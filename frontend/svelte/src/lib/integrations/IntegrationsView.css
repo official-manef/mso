@@ -1,0 +1,1138 @@
+/* Integrations: two panes across the MSO shells.
+   Workspace menu (who) over the connections sidebar (what) | directory or provider detail.
+   Semantic tokens only, so light, dark, high contrast and both reduced-motion paths share one stylesheet. */
+
+/* ---------------------------------------------------------------- 1. root shell */
+
+.int-console {
+  container-type: inline-size;
+  container-name: integrations;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 100%;
+  width: 100%;
+  background: var(--bg, var(--panel-solid));
+  color: var(--text);
+}
+
+.int-owner-gate {
+  padding: 1.25rem;
+  display: grid;
+  gap: 0.75rem;
+}
+
+.int-shell {
+  display: grid;
+  grid-template-columns: clamp(11.75rem, 24%, 16.5rem) minmax(0, 1fr);
+  grid-template-rows: auto 1fr;
+  flex: 1 1 auto;
+  min-height: 0;
+  min-width: 0;
+}
+
+.int-main {
+  min-width: 0;
+  min-height: 0;
+  padding: 1.25rem 1.5rem 2rem;
+  display: grid;
+  gap: 1rem;
+  align-content: start;
+  overflow-x: clip;
+}
+
+/* Directory and detail share one measure, so opening a provider never changes the pane width. */
+.int-main > * {
+  width: 100%;
+  max-width: 72rem;
+}
+
+.int-notices {
+  display: grid;
+  gap: 0.5rem;
+  min-width: 0;
+}
+
+.int-visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+/* ---------------------------------------------------------------- 3. connections sidebar */
+
+.int-sidebar {
+  background: var(--sidebar, var(--surface));
+  border-right: 1px solid var(--sep);
+  padding: 1rem 0.75rem;
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+  min-width: 0;
+}
+
+.int-sidebar-sticky {
+  position: sticky;
+  top: 1rem;
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+  min-width: 0;
+}
+
+.int-sidebar-head {
+  margin: 0;
+  padding: 0 0.5rem;
+  font-size: 0.8125rem;
+  font-weight: 600;
+  color: var(--text);
+  letter-spacing: -0.01em;
+}
+
+.int-nav {
+  display: grid;
+  gap: 0.2rem;
+}
+
+.int-nav-btn {
+  display: flex;
+  align-items: center;
+  gap: 0.55rem;
+  width: 100%;
+  min-height: 2.125rem;
+  padding: 0.35rem 0.6rem;
+  border: 0;
+  border-radius: 0.5rem;
+  background: transparent;
+  color: var(--text);
+  font-size: 0.8125rem;
+  font-weight: 500;
+  text-align: left;
+  cursor: pointer;
+}
+
+.int-nav-btn:hover {
+  background: var(--fill);
+}
+
+.int-nav-btn[aria-current="page"] {
+  background: var(--fill2, var(--fill));
+  font-weight: 600;
+}
+
+.int-nav-icon {
+  display: grid;
+  place-items: center;
+  width: 1rem;
+  height: 1rem;
+  flex: 0 0 auto;
+  color: var(--muted);
+}
+
+.int-nav-btn[aria-current="page"] .int-nav-icon {
+  color: var(--text);
+}
+
+.int-nav-badge {
+  margin-left: auto;
+  font-size: 0.75rem;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.int-your-apps {
+  display: grid;
+  gap: 0.4rem;
+  padding-top: 0.5rem;
+  border-top: 1px solid var(--sep);
+  min-width: 0;
+}
+
+.int-your-apps-label {
+  margin: 0;
+  padding: 0 0.5rem;
+  font-size: 0.75rem;
+  font-weight: 600;
+  color: var(--muted);
+}
+
+.int-your-apps-toggle {
+  display: none;
+}
+
+.int-your-apps-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 0.15rem;
+}
+
+.int-your-app-btn {
+  display: flex;
+  align-items: center;
+  gap: 0.55rem;
+  width: 100%;
+  min-width: 0;
+  min-height: 2.125rem;
+  padding: 0.3rem 0.5rem;
+  border: 0;
+  border-radius: 0.5rem;
+  background: transparent;
+  color: var(--text);
+  font-size: 0.8125rem;
+  text-align: left;
+  cursor: pointer;
+}
+
+.int-your-app-btn:hover {
+  background: var(--fill);
+}
+
+.int-your-app-btn[aria-current="page"] {
+  background: var(--fill2, var(--fill));
+  font-weight: 600;
+}
+
+.int-your-app-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.int-your-app-warn {
+  width: 0.5rem;
+  height: 0.5rem;
+  border-radius: 999px;
+  background: var(--warn);
+  flex: 0 0 auto;
+}
+
+.int-your-apps-empty {
+  margin: 0;
+  padding: 0.25rem 0.5rem;
+  font-size: 0.75rem;
+  color: var(--muted);
+}
+
+/* ---------------------------------------------------------------- 4. directory pane */
+
+.int-dir {
+  display: grid;
+  gap: 1rem;
+  min-width: 0;
+  align-content: start;
+}
+
+.int-dir-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 0.75rem;
+  flex-wrap: wrap;
+  min-width: 0;
+}
+
+.int-dir-title-group {
+  display: grid;
+  gap: 0.2rem;
+  min-width: 0;
+}
+
+.int-dir-title-group h2 {
+  margin: 0;
+  font-size: 1.5rem;
+  font-weight: 600;
+  letter-spacing: -0.02em;
+  line-height: 1.2;
+  overflow-wrap: anywhere;
+}
+
+.int-refresh-btn {
+  min-height: 2.25rem;
+  padding: 0.35rem 0.85rem;
+  border: 1px solid var(--sep);
+  border-radius: 999px;
+  background: transparent;
+  color: var(--text);
+  font-size: 0.8125rem;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.int-refresh-btn:hover:not(:disabled) {
+  background: var(--fill);
+}
+
+.int-scope-note {
+  margin: 0;
+  font-size: 0.75rem;
+  color: var(--muted);
+}
+
+.int-sections {
+  display: grid;
+  gap: 1.5rem;
+  min-width: 0;
+}
+
+/* The global `section` rule paints a card; the directory sections are flat groups. */
+.int-section {
+  display: grid;
+  gap: 0.625rem;
+  min-width: 0;
+  background: transparent;
+  border: 0;
+  padding: 0;
+  border-radius: 0;
+  box-shadow: none;
+}
+
+.int-section-head {
+  display: flex;
+  align-items: baseline;
+  gap: 0.45rem;
+}
+
+.int-section-head h3 {
+  margin: 0;
+  font-size: 0.9375rem;
+  font-weight: 600;
+  color: var(--text);
+}
+
+.int-section-count {
+  font-size: 0.8125rem;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.int-grid {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 0.5rem 1.25rem;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  min-width: 0;
+}
+
+.int-card {
+  min-width: 0;
+  border-radius: 0.625rem;
+  transition: background var(--durF, 0.2s) ease;
+}
+
+.int-card-hit {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  width: 100%;
+  min-width: 0;
+  text-align: left;
+  padding: 0.55rem 0.6rem;
+  border: 0;
+  border-radius: 0.625rem;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+}
+
+.int-card-hit:hover {
+  background: var(--fill);
+}
+
+.int-card-id {
+  display: grid;
+  gap: 0.1rem;
+  min-width: 0;
+  flex: 1 1 auto;
+}
+
+.int-card-id strong {
+  font-size: 0.9rem;
+  font-weight: 600;
+  color: var(--text);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.int-card-desc {
+  font-size: 0.8125rem;
+  color: var(--muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.int-card-warn {
+  font-size: 0.75rem;
+  color: var(--warn);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.int-card-pill {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  padding: 0.35rem 0.75rem;
+  border-radius: 999px;
+  font-size: 0.75rem;
+  font-weight: 600;
+  white-space: nowrap;
+  border: 1px solid var(--sep);
+  background: var(--fill);
+  color: var(--text);
+}
+
+.int-card-pill[data-tone="ok"] {
+  background: var(--ok-bg);
+  color: var(--ok);
+  border-color: color-mix(in srgb, var(--ok) 35%, transparent);
+}
+
+.int-card-pill[data-tone="warn"] {
+  background: var(--warn-bg);
+  color: var(--warn);
+  border-color: color-mix(in srgb, var(--warn) 40%, transparent);
+}
+
+.int-empty-state {
+  padding: 1.5rem 1rem;
+  border-radius: 0.75rem;
+  border: 1px solid var(--sep);
+  background: var(--card, var(--panel-solid));
+  display: grid;
+  gap: 0.625rem;
+  justify-items: start;
+}
+
+/* ---------------------------------------------------------------- 5. provider detail pane */
+
+/* Same reason as `.int-section`: the detail pane is a region, not a global card. */
+.int-detail {
+  display: grid;
+  gap: 1.25rem;
+  min-width: 0;
+  background: transparent;
+  border: 0;
+  padding: 0;
+  border-radius: 0;
+  box-shadow: none;
+}
+
+.int-breadcrumb {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+  flex-wrap: wrap;
+  min-width: 0;
+  font-size: 0.8125rem;
+  color: var(--muted);
+}
+
+.int-hist-btns {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.2rem;
+  margin-right: 0.25rem;
+}
+
+.int-hist-btn {
+  display: grid;
+  place-items: center;
+  width: 1.875rem;
+  height: 1.875rem;
+  border: 1px solid transparent;
+  border-radius: 0.45rem;
+  background: transparent;
+  color: var(--text);
+  cursor: pointer;
+}
+
+.int-hist-btn:hover:not(:disabled) {
+  background: var(--fill);
+}
+
+.int-hist-btn:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+.int-crumb-link {
+  border: 0;
+  background: transparent;
+  color: var(--muted);
+  font-size: 0.8125rem;
+  padding: 0.2rem 0.35rem;
+  border-radius: 0.375rem;
+  cursor: pointer;
+}
+
+.int-crumb-link:hover {
+  color: var(--text);
+  background: var(--fill);
+}
+
+.int-crumb-sep {
+  color: var(--muted);
+}
+
+.int-crumb-curr {
+  color: var(--text);
+  font-weight: 600;
+}
+
+.int-detail-hero {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 1rem;
+  flex-wrap: wrap;
+  min-width: 0;
+}
+
+.int-detail-hero-id {
+  display: flex;
+  align-items: center;
+  gap: 0.875rem;
+  min-width: 0;
+  flex: 1 1 16rem;
+}
+
+.int-detail-hero-meta {
+  display: grid;
+  gap: 0.2rem;
+  min-width: 0;
+}
+
+.int-detail-title-row {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+}
+
+.int-detail-title-row h3 {
+  margin: 0;
+  font-size: 1.25rem;
+  font-weight: 600;
+  letter-spacing: -0.015em;
+  overflow-wrap: anywhere;
+}
+
+.int-detail-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  padding: 0.15rem 0.55rem;
+  border-radius: 999px;
+  font-size: 0.75rem;
+  font-weight: 600;
+  background: var(--fill);
+  color: var(--muted);
+  border: 1px solid var(--sep);
+}
+
+.int-detail-status[data-tone="ok"] {
+  background: var(--ok-bg);
+  color: var(--ok);
+  border-color: color-mix(in srgb, var(--ok) 35%, transparent);
+}
+
+.int-detail-status[data-tone="warn"] {
+  background: var(--warn-bg);
+  color: var(--warn);
+  border-color: color-mix(in srgb, var(--warn) 40%, transparent);
+}
+
+.int-detail-sub {
+  margin: 0;
+  font-size: 0.875rem;
+  color: var(--muted);
+}
+
+.int-detail-actions {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+}
+
+.int-btn-secondary {
+  min-height: 2.25rem;
+  padding: 0.35rem 0.85rem;
+  border-radius: 0.5rem;
+  border: 1px solid var(--sep);
+  background: var(--fill);
+  color: var(--text);
+  font-size: 0.8125rem;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.int-btn-secondary:hover:not(:disabled) {
+  background: var(--fill2, var(--fill));
+}
+
+.int-btn-primary {
+  min-height: 2.25rem;
+  padding: 0.35rem 0.95rem;
+  border-radius: 0.5rem;
+  border: 1px solid var(--accent);
+  background: var(--accent);
+  color: var(--accent-text);
+  font-size: 0.8125rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.int-btn-primary:hover:not(:disabled) {
+  filter: brightness(1.06);
+}
+
+.int-btn-primary:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.int-mcp-showcase {
+  padding: 1rem;
+  border-radius: 0.875rem;
+  border: 1px solid var(--sep);
+  background: color-mix(in srgb, var(--accent) 8%, var(--card, var(--panel-solid)));
+  display: grid;
+  gap: 0.5rem;
+  min-width: 0;
+}
+
+.int-mcp-showcase-list {
+  display: grid;
+  gap: 0.5rem;
+  min-width: 0;
+}
+
+.int-mcp-row {
+  display: flex;
+  align-items: center;
+  gap: 0.65rem;
+  width: 100%;
+  min-width: 0;
+  min-height: 2.75rem;
+  padding: 0.65rem 0.85rem;
+  border-radius: 0.625rem;
+  border: 1px solid var(--sep);
+  background: var(--panel-solid);
+  color: var(--text);
+  text-align: left;
+  cursor: pointer;
+}
+
+.int-mcp-row:hover {
+  border-color: var(--accent);
+  background: var(--elev, var(--card, var(--panel-solid)));
+}
+
+.int-mcp-row-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  padding: 0.15rem 0.5rem;
+  border-radius: 0.375rem;
+  background: var(--fill);
+  font-size: 0.75rem;
+  font-weight: 600;
+  white-space: nowrap;
+  flex: 0 0 auto;
+}
+
+.int-mcp-row-text {
+  display: grid;
+  gap: 0.125rem;
+  min-width: 0;
+  flex: 1 1 auto;
+}
+
+.int-mcp-row-summary {
+  font-size: 0.8125rem;
+  font-weight: 500;
+  color: var(--text);
+}
+
+.int-mcp-row-call {
+  font-family: var(--font-mono);
+  font-size: 0.72rem;
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+
+.int-mcp-row-arrow {
+  flex: 0 0 auto;
+  font-size: 0.75rem;
+  font-weight: 600;
+  color: var(--muted);
+}
+
+.int-detail-section {
+  display: grid;
+  gap: 0.625rem;
+  min-width: 0;
+}
+
+.int-detail-section-title {
+  margin: 0;
+  font-size: 0.875rem;
+  font-weight: 600;
+  color: var(--text);
+}
+
+.int-conn-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 0.5rem;
+}
+
+.int-conn-card {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 0.75rem;
+  flex-wrap: wrap;
+  padding: 0.875rem 1rem;
+  border-radius: 0.75rem;
+  border: 1px solid var(--sep);
+  background: var(--elev, var(--card, var(--panel-solid)));
+  min-width: 0;
+}
+
+.int-conn-info {
+  display: grid;
+  gap: 0.25rem;
+  min-width: 0;
+  flex: 1 1 14rem;
+}
+
+.int-conn-heading {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  flex-wrap: wrap;
+}
+
+.int-conn-heading code {
+  font-family: var(--font-mono);
+  font-size: 0.75rem;
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+
+.int-conn-meta {
+  margin: 0;
+  font-size: 0.75rem;
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+
+.int-conn-warn {
+  margin: 0;
+  font-size: 0.75rem;
+  color: var(--warn);
+}
+
+.int-detail-mcp {
+  border-top: 1px dashed var(--border);
+  padding-top: 0.45rem;
+  margin-top: 0.25rem;
+}
+
+.int-detail-mcp summary {
+  cursor: pointer;
+  font-size: 0.75rem;
+  font-weight: 500;
+  color: var(--accent);
+}
+
+.int-mcp-line {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  flex-wrap: wrap;
+  margin-top: 0.4rem;
+}
+
+.int-mcp-label {
+  font-size: 0.75rem;
+  color: var(--muted);
+  flex: 0 0 auto;
+}
+
+.int-mcp-call {
+  flex: 1 1 12rem;
+  min-width: 0;
+  font-family: var(--font-mono);
+  font-size: 0.7rem;
+  color: var(--text);
+  background: var(--fill);
+  border-radius: 0.3rem;
+  padding: 0.2rem 0.45rem;
+  overflow-wrap: anywhere;
+  user-select: all;
+}
+
+.int-mcp-note {
+  margin: 0.2rem 0 0;
+  font-size: 0.7rem;
+  color: var(--muted);
+}
+
+.int-detail-form-card {
+  padding: 1rem;
+  border-radius: 0.75rem;
+  border: 1px solid var(--sep);
+  background: var(--elev, var(--card, var(--panel-solid)));
+  display: grid;
+  gap: 0.75rem;
+  min-width: 0;
+}
+
+.int-detail-form {
+  display: grid;
+  gap: 0.75rem;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  min-width: 0;
+}
+
+.int-detail-form .field {
+  display: grid;
+  gap: 0.25rem;
+  min-width: 0;
+}
+
+.int-detail-form .field label {
+  font-size: 0.75rem;
+  font-weight: 500;
+  color: var(--muted);
+}
+
+.int-detail-form .field input,
+.int-detail-form .field select {
+  width: 100%;
+  min-width: 0;
+  min-height: var(--ui-control-height, 2.5rem);
+}
+
+.int-detail-form-foot {
+  grid-column: 1 / -1;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  flex-wrap: wrap;
+}
+
+.int-info-card {
+  padding: 1rem 1.125rem;
+  border-radius: 0.75rem;
+  border: 1px solid var(--sep);
+  background: var(--elev, var(--card, var(--panel-solid)));
+  display: grid;
+  gap: 0.75rem;
+  min-width: 0;
+}
+
+.int-info-desc {
+  margin: 0;
+  font-size: 0.875rem;
+  line-height: 1.5;
+  color: var(--text);
+}
+
+.int-info-note {
+  margin: 0;
+  font-size: 0.75rem;
+  color: var(--muted);
+}
+
+.int-info-steps {
+  margin: 0;
+  padding-left: 1.25rem;
+  display: grid;
+  gap: 0.25rem;
+  font-size: 0.8125rem;
+  color: var(--muted);
+}
+
+.int-info-dl {
+  margin: 0;
+  display: grid;
+  grid-template-columns: minmax(7rem, 9.5rem) minmax(0, 1fr);
+  gap: 0.45rem 1rem;
+  font-size: 0.8125rem;
+  padding-top: 0.5rem;
+  border-top: 1px solid var(--sep);
+}
+
+.int-info-dl dt {
+  margin: 0;
+  color: var(--muted);
+  font-weight: 500;
+  text-transform: none;
+  letter-spacing: 0;
+  font-size: 0.8125rem;
+}
+
+.int-info-dl dd {
+  margin: 0;
+  color: var(--text);
+  font-weight: 450;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.int-info-dl dd code {
+  font-family: var(--font-mono);
+  font-weight: 500;
+}
+
+.int-info-dl a {
+  color: var(--accent);
+  text-decoration: none;
+  overflow-wrap: anywhere;
+}
+
+.int-info-dl a:hover {
+  text-decoration: underline;
+}
+
+.int-pill {
+  display: inline-block;
+  padding: 0.125rem 0.5rem;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  font-size: 0.7rem;
+  font-weight: 600;
+  color: var(--muted);
+}
+
+.int-pill[data-tone="ok"] {
+  color: var(--ok);
+  background: var(--ok-bg);
+  border-color: color-mix(in srgb, var(--ok) 40%, transparent);
+}
+
+.int-pill[data-tone="warn"] {
+  color: var(--warn);
+  background: var(--warn-bg);
+  border-color: color-mix(in srgb, var(--warn) 40%, transparent);
+}
+
+.int-pill[data-tone="danger"] {
+  color: var(--danger);
+  background: var(--danger-bg);
+  border-color: color-mix(in srgb, var(--danger) 40%, transparent);
+}
+
+.int-hint {
+  margin: 0;
+  font-size: 0.75rem;
+  color: var(--muted);
+}
+
+/* ---------------------------------------------------------------- 6. narrow panes */
+
+/* One column: the workspace menu and the sidebar become strips above the pane. */
+@container integrations (max-width: 640px) {
+  .int-shell {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: auto auto 1fr;
+  }
+
+  .int-sidebar {
+    border-right: 0;
+    border-bottom: 1px solid var(--sep);
+    padding: 0.625rem 1rem;
+    gap: 0.5rem;
+  }
+
+  .int-sidebar-sticky {
+    position: static;
+    display: contents;
+  }
+
+  .int-sidebar-head {
+    display: none;
+  }
+
+  .int-nav {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.3rem;
+  }
+
+  .int-nav-btn {
+    width: auto;
+    flex: 0 0 auto;
+  }
+
+  .int-your-apps {
+    padding-top: 0.4rem;
+  }
+
+  .int-your-apps-label {
+    display: none;
+  }
+
+  .int-your-apps-toggle {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.4rem;
+    width: fit-content;
+    min-height: 2.125rem;
+    padding: 0.25rem 0.65rem;
+    border: 1px solid var(--sep);
+    border-radius: 999px;
+    background: var(--fill);
+    color: var(--text);
+    font-size: 0.75rem;
+    font-weight: 600;
+    cursor: pointer;
+  }
+
+  .int-your-apps[data-open="false"] .int-your-apps-list,
+  .int-your-apps[data-open="false"] .int-your-apps-empty {
+    display: none;
+  }
+
+  .int-your-apps-list {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.35rem;
+  }
+
+  .int-your-app-btn {
+    width: auto;
+    max-width: 12rem;
+    border: 1px solid var(--sep);
+    background: var(--card, var(--panel-solid));
+  }
+
+  .int-main {
+    padding: 1rem 1.125rem 1.5rem;
+  }
+}
+
+/* One card per row keeps long provider names off the second column. */
+@container integrations (max-width: 760px) {
+  .int-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .int-detail-form {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+/* Phone width: larger targets and less padding. */
+@container integrations (max-width: 560px) {
+  .int-sidebar {
+    padding: 0.5rem 0.75rem;
+  }
+
+  .int-main {
+    padding: 0.875rem 0.875rem 1.5rem;
+  }
+
+  .int-nav-btn,
+  .int-refresh-btn,
+  .int-btn-secondary,
+  .int-btn-primary,
+  .int-card-hit,
+  .int-hist-btn {
+    min-height: 2.75rem;
+  }
+
+  .int-info-dl {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0.25rem;
+  }
+
+  .int-info-dl dt {
+    margin-top: 0.4rem;
+  }
+}
+
+/* Touch devices get 44px targets even when the pane is wide. */
+@media (pointer: coarse) {
+  .int-nav-btn,
+  .int-your-app-btn,
+  .int-your-apps-toggle,
+  .int-refresh-btn,
+  .int-btn-secondary,
+  .int-btn-primary,
+  .int-card-hit,
+  .int-hist-btn,
+  .int-crumb-link,
+  .int-mcp-row {
+    min-height: 2.75rem;
+  }
+}
+
+/* ---------------------------------------------------------------- 7. contrast and motion */
+
+.int-console :is(button, a, input, select):focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+/* The global high-contrast rules outline every `section`, `button` and `input`. These scoped
+   overrides outrank that one, so flat regions and borderless controls stay flat and the heavier
+   weight lands on real cards instead of every interactive element. */
+:root[data-high-contrast="true"] .int-console .int-section,
+:root[data-high-contrast="true"] .int-console .int-detail,
+:root[data-high-contrast="true"] .int-console .int-hist-btn,
+:root[data-high-contrast="true"] .int-console .int-crumb-link,
+:root[data-high-contrast="true"] .int-console .int-card-hit {
+  border: 0;
+}
+
+:root[data-high-contrast="true"] .int-console .int-btn-primary {
+  border: 1px solid var(--accent);
+}
+
+:root[data-high-contrast="true"] .int-console .int-card-pill,
+:root[data-high-contrast="true"] .int-console .int-conn-card,
+:root[data-high-contrast="true"] .int-console .int-info-card,
+:root[data-high-contrast="true"] .int-console .int-mcp-row {
+  border-width: 1.5px;
+  border-color: var(--border);
+}
+
+:root[data-reduced-motion="true"] .int-console *,
+:root[data-reduced-motion="true"] .int-console *::before,
+:root[data-reduced-motion="true"] .int-console *::after {
+  transition: none !important;
+  animation: none !important;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .int-console *,
+  .int-console *::before,
+  .int-console *::after {
+    transition: none !important;
+    animation: none !important;
+  }
+}

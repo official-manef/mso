@@ -1,9 +1,7 @@
 import { promises as fs } from "fs";
 import os from "os";
 import path from "path";
-import { afterAll, beforeEach, describe, expect, it, vi } from "vitest";
-
-vi.mock("server-only", () => ({}));
+import { afterAll, beforeEach, describe, expect, it } from "vitest";
 
 const dir = await fs.mkdtemp(path.join(os.tmpdir(), "mso-workflow-bootstrap-"));
 const project = path.join(dir, "mso");
@@ -126,8 +124,6 @@ describe("workflow_start bootstrap", () => {
     expect(result.bootstrap.trace.some((line) => line.startsWith("[Discovery]"))).toBe(false);
   });
 
-
-
   it("reuses the prior redacted candidate pool instead of repeating global skill/path discovery", async () => {
     await fs.writeFile(path.join(project, "workflow-reuse.md"), "workflow reuse candidate\n");
     const start = LEARNING_TOOLS.find((tool) => tool.name === "workflow_start")!;
@@ -201,7 +197,6 @@ describe("workflow_start bootstrap", () => {
       workflow_id: second.workflow.id, summary: "verified", success: true,
     }, context)).resolves.toMatchObject({ workflow: { id: second.workflow.id } });
   });
-
 
   it("does not retain an opaque workflow when bootstrap preflight fails", async () => {
     const start = LEARNING_TOOLS.find((tool) => tool.name === "workflow_start")!;

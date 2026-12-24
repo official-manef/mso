@@ -14,12 +14,6 @@ build/
 next-env.d.ts
 .DS_Store
 .vercel
-# os-browser: the sidecar's source was deleted 2026-08-10. Only the vendored
-# Playwright install survives (scripts/gen-readme-media.mjs imports it), so track
-# just the manifests that reproduce it.
-os-browser/*
-!os-browser/package.json
-!os-browser/package-lock.json
 convex-backend/
 # Runtime/orchestration under .mso/ stays local (must not dirty update).
 # Fleet durable knowledge is the exception and is tracked.
@@ -33,6 +27,10 @@ progress.md
 
 # Coverage output (pnpm coverage) — generated, never committed.
 coverage/
+
+# playwright e2e runs write a root test-results/ (error contexts, .playwright-artifacts-N);
+# generated output, never source, and must not block scripts/pr-preflight.sh.
+/test-results/
 
 # Agent/debug scratch harnesses — never committed, never run in CI.
 **/zz-*

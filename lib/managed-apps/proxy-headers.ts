@@ -211,10 +211,9 @@ export function pickResponseHeaders(upstream: Headers): Headers {
 // non-zero, so one hop turns every path-scoped source here into an origin-wide
 // one. Resolution is against `target` (the URL actually requested upstream), so
 // a relative Location is judged from where the upstream really answered.
-// Root-relative on purpose (RFC 7231 allows it): an absolute Location would have to
-// be built from `req.url`, and under `next start --hostname 0.0.0.0` Next derives that
-// from the bind address — every hop would emit `http://0.0.0.0:4005/…` and strand the
-// frame. Relative keeps the browser's own origin, whatever it is.
+// Root-relative on purpose (RFC 7231 allows it): an absolute Location built from
+// `req.url` follows the bind address. `--hostname 0.0.0.0` would emit
+// `http://0.0.0.0:4005/…` and strand the frame. Relative keeps the browser's own origin.
 export function rewriteLocation(raw: string, target: URL, base: URL, id: string, prefix = proxyPrefix(id)): string | null {
   let resolved: URL;
   try {
@@ -250,5 +249,4 @@ export function isServiceWorkerRequest(segments: string[], secFetchDest?: string
 }
 
 // The policy itself lives in proxy-csp.ts: building it needs node:crypto (it pins
-// the injected shim by hash). Both modules are server-only — nothing under
-// frontend/ imports either one.
+// the injected shim by hash). Nothing under frontend/ imports either module.

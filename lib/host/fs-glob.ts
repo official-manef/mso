@@ -1,11 +1,17 @@
 import { promises as fs } from "node:fs";
 import type { Dirent } from "node:fs";
 import path from "node:path";
+import { descriptorPath, openReadableHandle, pinDirectory, type PinnedDirectory } from "./fs-descriptors";
+import { globMatcher, globToRegExp } from "./fs-glob-match";
 import { HostError } from "./host-error";
+import { credentialRoots } from "./path-credentials";
 import { isCredentialPath, resolveReadable } from "./paths";
+
+export { globMatcher, globToRegExp };
 
 const DEFAULT_MAX_RESULTS = 200;
 const HARD_CAP_MAX_RESULTS = 1000;
+const GLOB_TIME_MS = 10_000;
 const SKIP_DIRS = new Set(["node_modules", ".git", ".next", "coverage"]);
 
 export interface GlobResult {
@@ -21,75 +27,97 @@ export interface GlobInput {
   maxResults?: number;
 }
 
-/**
- * Minimal glob-to-RegExp converter.
- *
- * Supported syntax:
- * - `*`: matches any characters within one path segment (stops at `/`)
- * - `**`: matches zero or more path segments across `/`
- * - `?`: matches any single character except `/`
- * - `[...]`: character classes (e.g. `[a-z]`, `[0-9]`), including negation `[!abc]` or `[^abc]`
- *
- * NOT supported syntax:
- * - Brace expansion (e.g. `{ts,tsx}`)
- * - Extended globbing (e.g. `+(...)`, `@(...)`, `!(...)`, `?(...)`)
- * - Multi-segment wildcards embedded in words (e.g. `a**b`)
- * - Escaped backslash literals
- */
-export function globToRegExp(pattern: string): RegExp {
-  const p = pattern.replace(/\\/g, "/").replace(/^\.\//, "");
-  let s = "^", i = 0;
-  while (i < p.length) {
-    const c = p[i];
-    if (c === "*") {
-      if (p[i + 1] === "*") {
-        i += 2;
-        if (p[i] === "/") { s += "(?:.*\\/)?"; i++; }
-        else s += ".*";
-      } else { s += "[^\\/]*"; i++; }
-    } else if (c === "?") { s += "[^\\/]"; i++; }
-    else if (c === "[") {
-      let j = i + 1, content = "";
-      if (j < p.length && (p[j] === "!" || p[j] === "^")) { content += "^"; j++; }
-      if (j < p.length && p[j] === "]") { content += "\\]"; j++; }
-      while (j < p.length && p[j] !== "]") content += p[j] === "\\" ? (j++, "\\" + (p[j++] ?? "")) : p[j++];
-      if (j < p.length) { s += `[${content}]`; i = j + 1; }
-      else { s += "\\["; i++; }
-    } else if ("/.^$+(){}[]|\\".includes(c)) { s += "\\" + c; i++; }
-    else { s += c; i++; }
+async function isReadableRegularFile(openTarget: string): Promise<boolean> {
+  let handle;
+  try {
+    handle = await openReadableHandle(openTarget, false);
+    return (await handle.stat()).isFile();
+  } catch {
+    return false;
+  } finally {
+    await handle?.close().catch(() => undefined);
   }
-  return new RegExp(s + "$");
 }
 
-export async function walkFiles(root: string, onFile: (filePath: string) => Promise<boolean>): Promise<void> {
-  async function walk(dir: string): Promise<boolean> {
+/** Returns true when the deadline, not the callback or the end of the tree, stopped the walk. */
+export async function walkFiles(
+  root: string,
+  onFile: (filePath: string, openTarget: string) => Promise<boolean>,
+  deadlineAt: number,
+): Promise<boolean> {
+  const credRoots = credentialRoots();
+  let expired = false;
+
+  async function walk(held: PinnedDirectory, realDir: string): Promise<boolean> {
     let entries: Dirent[];
     try {
-      entries = await fs.readdir(dir, { withFileTypes: true });
+      entries = await fs.readdir(`/proc/self/fd/${held.handle.fd}`, { withFileTypes: true });
     } catch {
       return true;
     }
     entries.sort((a, b) => a.name.localeCompare(b.name));
     for (const entry of entries) {
-      const child = path.join(dir, entry.name);
-      if (isCredentialPath(child)) continue;
+      if (Date.now() > deadlineAt) { expired = true; return false; }
+      if (entry.isDirectory() && SKIP_DIRS.has(entry.name)) continue;
+      const childReal = path.join(realDir, entry.name);
+      if (isCredentialPath(childReal, credRoots)) continue;
+      let pinnedChild: string;
+      try {
+        pinnedChild = await held.child(entry.name);
+      } catch {
+        continue;
+      }
       if (entry.isDirectory()) {
-        if (!SKIP_DIRS.has(entry.name) && !(await walk(child))) return false;
+        let childHeld: PinnedDirectory | null = null;
+        try {
+          childHeld = await pinDirectory(pinnedChild, false);
+        } catch {
+          continue;
+        }
+        try {
+          const childDir = await descriptorPath(childHeld.handle, false);
+          if (!(await walk(childHeld, childDir))) return false;
+        } finally {
+          await childHeld.handle.close().catch(() => undefined);
+        }
       } else if (entry.isFile()) {
-        if (!(await onFile(child))) return false;
+        if (!(await onFile(childReal, pinnedChild))) return false;
       } else if (entry.isSymbolicLink()) {
-        const stat = await fs.stat(child).catch(() => null);
-        if (stat?.isFile()) {
-          const readable = await resolveReadable(child).catch(() => null);
-          if (readable && !isCredentialPath(readable) && !(await onFile(child))) return false;
+        const readable = await resolveReadable(childReal).catch(() => null);
+        if (!readable || isCredentialPath(readable, credRoots)) continue;
+        if (await isReadableRegularFile(readable)) {
+          if (!(await onFile(childReal, readable))) return false;
         }
       }
     }
     return true;
   }
-  const stat = await fs.stat(root);
-  if (stat.isFile()) await onFile(root);
-  else if (stat.isDirectory()) await walk(root);
+
+  let rootDir: PinnedDirectory | null = null;
+  try {
+    rootDir = await pinDirectory(root, false);
+  } catch (error) {
+    const code = (error as NodeJS.ErrnoException).code;
+    if (code !== "ENOTDIR" && code !== "ELOOP") throw error;
+  }
+
+  if (rootDir) {
+    try {
+      const realRoot = await descriptorPath(rootDir.handle, false);
+      await walk(rootDir, realRoot);
+    } finally {
+      await rootDir.handle.close().catch(() => undefined);
+    }
+    return expired;
+  }
+
+  const handle = await openReadableHandle(root, false);
+  try {
+    if ((await handle.stat()).isFile()) await onFile(root, root);
+  } finally {
+    await handle.close().catch(() => undefined);
+  }
+  return expired;
 }
 
 export async function globFs(input: GlobInput): Promise<GlobResult> {
@@ -104,14 +132,15 @@ export async function globFs(input: GlobInput): Promise<GlobResult> {
   const targetRoot = requestedPath && requestedPath.trim() ? requestedPath.trim() : process.cwd();
   const resolvedRoot = await resolveReadable(targetRoot);
 
-  const regex = globToRegExp(pattern);
+  const matches = globMatcher(pattern);
   const paths: string[] = [];
   let truncated = false;
   let reason: string | undefined;
 
-  await walkFiles(resolvedRoot, async (filePath) => {
+  const expired = await walkFiles(resolvedRoot, async (filePath, openTarget) => {
     const relPath = path.relative(resolvedRoot, filePath).replace(/\\/g, "/");
-    if (regex.test(relPath)) {
+    if (matches(relPath)) {
+      if (!(await isReadableRegularFile(openTarget))) return true;
       paths.push(filePath);
       if (paths.length >= maxResults) {
         truncated = true;
@@ -120,7 +149,8 @@ export async function globFs(input: GlobInput): Promise<GlobResult> {
       }
     }
     return true;
-  });
+  }, Date.now() + GLOB_TIME_MS);
+  if (expired) { truncated = true; reason = "time limit reached; narrow the path"; }
 
   paths.sort((a, b) => a.localeCompare(b));
   return { paths, truncated, ...(reason ? { reason } : {}) };

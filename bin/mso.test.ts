@@ -130,8 +130,9 @@ describe("bin/mso", () => {
       // Google web OAuth needs a bound browser cookie; unlike device-code OAuth,
       // mso integrations authorize opens the native consent UI. Neither this
       // browser start nor Google's redirect callback may expose codes to a shell.
-      "POST /api/integrations/google/start",
-      "GET /api/integrations/google/callback",
+      "POST /api/integrations/google/start", "GET /api/integrations/google/callback",
+      // The same sign-in for MCP servers, and the public document those servers read.
+      "POST /api/integrations/mcp/start", "GET /api/integrations/mcp/callback", "GET /api/integrations/mcp/client-metadata",
       "GET /api/sw",
       "GET /api/v1/shell-apps/[id]/session", // Browser-only, origin-bound handoff into a reviewed app; no credential-returning CLI verb.
       "POST /api/v1/channels/telegram/[id]", // Provider callback: requires Telegram webhook signature, not a user CLI action.
@@ -140,8 +141,7 @@ describe("bin/mso", () => {
       "/api/auth/devices",
       // Settings → Account owns display name, icon, and password rotation.
       // Passwords stay in OS_LOGIN_PASSWORD and must not be placed on a shell argv.
-      "/api/auth/account",
-      "/api/auth/password",
+      "/api/auth/account", "/api/auth/password",
       // The upload endpoint is the browser's half of Settings → Account: it converts an
       // image to WebP/ICO and stores it. The CLI has no image pipeline and no verb that
       // would justify one; `mso` never needs to upload an avatar over argv.
@@ -154,6 +154,8 @@ describe("bin/mso", () => {
       // server-side MCP catalog. It is not a user-facing CLI verb by design.
       "/api/v1/agent-tools",
       "POST /api/internal/socket-policy", // Private Node-to-Next policy RPC, authenticated by a fresh per-process secret.
+      // ArtCraft CLIs & Universal Preview are driven by MCP V3 (`mso_apps.artcraft.*`) and UI, not raw shell CLI argv.
+      "/api/v1/artcraft", "/api/v1/artcraft/capabilities", "/api/v1/artcraft/jobs", "/api/v1/artcraft/preview", "/api/v1/artcraft/preview/artifact",
     ];
 
     // The CLI writes each call as `jget "/path"` / `jpost "/path"` / `jdel "/path"`,
@@ -248,7 +250,8 @@ describe("bin/mso", () => {
     const pendingId = "c".repeat(32);
     const approvedId = "d".repeat(32);
     // A label with a quote AND a space is the case that breaks naive `"${label}"`
-    // interpolation — the pasted line would split into several arguments.
+    // interpolation: the pasted line would split into several arguments. The CLI
+    // single-quotes it so `$(...)` in a stale label can never run as shell.
     const nasty = 'Chrome "work" laptop';
     fs.writeFileSync(
       store,
@@ -264,13 +267,13 @@ describe("bin/mso", () => {
       });
 
     const list = withStore("device", "list");
-    expect(list).toContain(`mso device approve ${pendingId} ${JSON.stringify(nasty)} --role viewer`);
+    expect(list).toContain(`mso device approve ${pendingId} 'Chrome "work" laptop' --role viewer`);
     expect(list).toContain(`mso device revoke ${approvedId}`);
     // The bare id stays on its own line — way (1) still works.
     expect(list).toMatch(new RegExp(`^ {2}${pendingId} `, "m"));
 
     expect(withStore("device", "pending")).toContain(
-      `mso device approve ${pendingId} ${JSON.stringify(nasty)} --role viewer`,
+      `mso device approve ${pendingId} 'Chrome "work" laptop' --role viewer`,
     );
   });
 

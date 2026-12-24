@@ -5,7 +5,8 @@ import { withSecurityStoreLock } from "@/lib/security-store-lock";
 
 const MAX_BYTES = 16_384;
 export class SurfaceConfigError extends Error {
-  constructor(message: string, readonly status = 400) { super(message); }
+  readonly status: number;
+  constructor(message: string, status = 400) { super(message); this.status = status; }
 }
 export const registryRevision = (raw: string) => createHash("sha256").update(raw).digest("hex");
 export async function readSurfaceRegistry() {
@@ -13,7 +14,7 @@ export async function readSurfaceRegistry() {
   if (env !== undefined) return { raw: env, managedByEnvironment: true };
   let handle;
   try {
-    handle = await fs.open(/* turbopackIgnore: true */ surfaceRegistryPath(), constants.O_RDONLY | constants.O_NOFOLLOW);
+    handle = await fs.open(surfaceRegistryPath(), constants.O_RDONLY | constants.O_NOFOLLOW);
     const stat = await handle.stat();
     if (!stat.isFile() || stat.size > MAX_BYTES || stat.uid !== process.getuid?.()) throw new SurfaceConfigError("unsafe_surface_registry", 409);
     return { raw: await handle.readFile("utf8"), managedByEnvironment: false };

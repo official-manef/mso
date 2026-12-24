@@ -1,3 +1,4 @@
+import type { DeviceRole } from "@/lib/auth/roles";
 import type { ManagedDomainRecord } from "@/lib/contracts/managed-domains";
 
 export const MANAGED_APP_IDS = ["hermes", "openclaw", "9router", "orca", "t3", "n8n"] as const;
@@ -47,6 +48,10 @@ export interface ManagedAppDefinition {
    *  https://9-router.example.com. When valid, this is preferred over generated
    *  managed-app hosts and public-IP fallbacks. */
   publicUrl?: string;
+  /** Minimum live MSO device role required for dashboard session ticket minting,
+   *  HTTP proxying, and WebSocket upgrades. Defaults to "owner" when omitted so
+   *  terminal- or shell-capable apps fail closed and never bypass Owner-only exec/term rules. */
+  minRole?: DeviceRole;
 }
 
 export interface ManagedAppView {
@@ -139,6 +144,12 @@ export interface StartManagedAppJobOptions {
    *  job ends `failed` and argv never runs — which is how a mandatory
    *  pre-update backup gates the update it is protecting. */
   prepare?: (append: (text: string) => void) => Promise<void>;
+  /** Optional AppDeck hook invoked after a successful prepare+child run before
+   *  the job transitions to `succeeded` (e.g. resume a quiesced app after restore). */
+  onSuccess?: (append: (text: string) => void) => Promise<void>;
+  /** Optional AppDeck recovery hook invoked when prepare or child execution fails
+   *  so a previously running app can be restarted automatically. */
+  onFailure?: (append: (text: string) => void) => Promise<void>;
   cwd?: string;
   /** Merged over the scrubbed child env (`childEnv()`). Non-interactive
    *  switches only — the log is user-visible, so never a credential. */

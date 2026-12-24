@@ -1,6 +1,6 @@
 // Host capability probes the updater needs BOTH from inside Next (the Settings
 // panel) and from the nightly timer (scripts/self-update-auto.ts, outside Next).
-// No `server-only`, no `@/` alias — same reason as update-facts.ts.
+// No `@/` alias. Same reason as update-facts.ts.
 import { execFile } from "node:child_process";
 import { promises as fs } from "node:fs";
 import os from "node:os";
@@ -40,7 +40,7 @@ export const updateLogPath = (): string => {
 };
 
 export async function readUpdateLog(): Promise<string> {
-  const raw = await fs.readFile(/* turbopackIgnore: true */ updateLogPath(), "utf8").catch(() => "");
+  const raw = await fs.readFile(updateLogPath(), "utf8").catch(() => "");
   // The panel polls this every 3s while a build runs, and the log is the biggest
   // thing in the response.
   return raw.length > 12_000 ? raw.slice(-12_000) : raw;
@@ -49,7 +49,7 @@ export async function readUpdateLog(): Promise<string> {
 /** True only for an update already in flight. The auto unit itself is not counted:
  *  the nightly pre-flight runs INSIDE it and must not refuse itself.
  *  `offlineProbe` is injected because the setsid PID marker lives in a
- *  `server-only` module the timer cannot import. */
+ *  host module the timer does not import. */
 export async function isUpdateRunning(
   run: Runner,
   offlineProbe: () => Promise<boolean>,

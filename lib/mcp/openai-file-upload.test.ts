@@ -1,7 +1,6 @@
 type FsApiModule = typeof import("@/lib/host/fs-api");
 import sharp from "sharp";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-vi.mock("server-only", () => ({}));
 
 const uploadOneGuarded = vi.fn(async (input: Record<string, unknown>) => ({
   path: `/home/example/${String(input.filename)}`, filename: String(input.filename),
@@ -82,7 +81,6 @@ describe("ChatGPT upload trust and validation", () => {
     expect(uploadOneGuarded).not.toHaveBeenCalled();
   });
 });
-
 
 describe("image import resource gate", () => {
   it("serializes image downloads before raster decode", async () => {

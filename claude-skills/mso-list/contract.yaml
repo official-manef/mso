@@ -11,9 +11,13 @@ context:
   actor: operator
 lifecycle:
   discover:
-    - skills_search
+    - mso_skill.search
   validate:
     - catalog-freshness
+  verify:
+    - complete-pagination
+    - required-fields
+    - client-action-parity
 state:
   source_of_truth: live
   refresh: contextual

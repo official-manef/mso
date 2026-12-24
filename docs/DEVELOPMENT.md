@@ -3,21 +3,23 @@
 ## Setup
 
 ```bash
-git clone git@github.com:rahmanef63/mso.git && cd mso
+git clone https://github.com/rahmanef63/mso.git && cd mso
 curl -fsSL https://bun.sh/install | bash   # if bun is missing (see "Package manager" below)
-bun install
-cp .env.example .env.local   # set OS_LOGIN_PASSWORD + OS_SESSION_SECRET (openssl rand -hex 32)
-bun run dev                     # http://localhost:3000
-node scripts/approve-device.js <deviceId> "my laptop" --role owner   # deviceId shows on login
+bun install --frozen-lockfile
+bun run svelte:install
+MSO_DEMO_MODE=1 bun run dev                # http://localhost:3000, synthetic data
 ```
+
+Plain `bun run dev` starts only the interface. To use a real backend, see
+[Run against a real backend](../CONTRIBUTING.md#run-against-a-real-backend).
 
 ## Layout
 
-Every built-in feature is a self-contained **vertical slice** under `frontend/slices/<slug>/`
-(its own components, hooks, barrel, colocated unit tests, and declarative entry in
-`frontend/slices/feature-contracts.ts`). One manifest,
-`frontend/slices/os-shell/shell.manifest.ts`, wires built-in slices into the shell.
-Features that should update independently without rebuilding Next.js core can instead be packaged
+Every built-in UI feature is a self-contained **Svelte 5 module** under `frontend/svelte/src/lib/<module>/`
+with a declarative entry in `frontend/svelte/src/lib/feature-contracts.ts` and registration in
+`frontend/svelte/src/lib/shell/shell-registry.ts`. The native Rust shell host lives in `rust-shell/`,
+and the zero-Next Web Fetch HTTP router lives in `lib/http/`.
+Features that should update independently without rebuilding MSO core can instead be packaged
 as **modular feature packages** under `~/.mso/features/<id>/` using `bun run feature:pack`
 (see [MODULAR-FEATURES.md](./MODULAR-FEATURES.md)). Host access is bounded in
 `lib/host` (Node `fs`/`child_process`, filesystem-jailed) behind signed-cookie plus live device-role auth
@@ -47,14 +49,15 @@ idempotently with `bash scripts/gates.sh --install`.
 
 On non-`main` feature branches, `scripts/gates.sh` automatically runs `scripts/run-smart-gate.mjs --pr-fast`
 (typecheck, changed-file lint, all static checks including `check-features.mjs`, and affected Vitest
-targets — typically 20–45 s). On `main` (`bun run ship`), in CI, or with `MSO_GATE_FULL=1`
-(`bun run pr:local`), it runs the complete release gate: `bun run verify`, generated-changelog
-freshness (`gen-changelog.mjs --check`, which defers automatically on PR branches when
-`docs/CHANGELOG.md` matches `origin/main`), the strict high/critical dependency audit, and an
+targets — typically 20–45 s). `bun run pr:local` first checks the generated changelog with
+`MSO_CHANGELOG_STRICT=1`, matching GitHub Actions even on a feature branch. After committing
+changes, run `node scripts/gen-changelog.mjs` and commit the generated file with a
+`docs(changelog):` subject. The full release gate on `main`, in CI and in local PR verification
+runs `bun run verify`, the changelog check, the strict high/critical dependency audit, and an
 out-of-tree production build plus mandatory synthetic browser journeys (`scripts/verify-build.sh`
 with `--reflink=auto` and optional `MSO_E2E_JOBS=2`).
 `check-contrast.mjs` blocks palette regressions. None of the build verification touches the live
-checkout's `.next`. For conflict-free PR documentation, write per-PR progress notes under
+checkout's `frontend/svelte/build`. For conflict-free PR documentation, write per-PR progress notes under
 `docs/progress/YYYY-MM-DD-<slug>.md` instead of prepending to `docs/PROGRESS.md`.
 
 The local dependency audit may explicitly skip an unavailable registry; that is not a security pass.
@@ -119,9 +122,8 @@ and the baseline is an idle measurement. CI runs this in the `verify` job. Bundl
 deliberately *not* re-gated here: `check-bundle.mjs` already gates gzip bytes
 deterministically from build output, while a browser-measured byte count includes deferred
 chunks and moves. Targets in the budget file (`tbtMs 150`, `lcpMs 2500`,
-`initialGzipBytes 256000`) are the post-migration goal from `docs/MSO-MIGRATION.md`; they
-are printed as advisory and never enforced, since holding today's Next build to a Svelte
-target would just make the gate permanently red.
+`initialGzipBytes 256000`) are the Svelte 5 / Rust Shell performance targets from `docs/archive/MSO-MIGRATION.md`
+and are printed alongside live measurements.
 
 Regenerate the baseline with `node scripts/perf-probe.mjs --json` and commit the
 runs. Do that deliberately after a real improvement, not to silence a failure.
@@ -133,27 +135,6 @@ overstate first-load bytes. Gzip/Brotli values are compression estimates, not
 network timings or an LCP/INP benchmark. Actual selected-shell and feature-driven
 lazy downloads are checked separately in the browser. Font limits apply to
 preloaded files, not to fonts subsequently needed by visible monospace text.
-
-Keep app descriptors cheap. Organization retains its public `OrganizationView`
-through a lazy facade; its graph engine and shared canvas stylesheet must not be
-reachable eagerly from the shell manifest. Settings navigation/access checks stay
-eager, but section bodies load only after selection and their existing role gate.
-`DeferredSurface` uses the window host's effect/state loader rather than relying
-on a Suspense retry from an external-store update. Retain mounted presentation
-when local tab state or exit animations require it. Auto-lock, shortcut listeners,
-notifications and clipboard capture remain eager; only noncritical UI is deferred.
-
-Dock/Launcher keep Next link `prefetch={false}`. Their separate app-module warming
-waits 250 ms for hover/keyboard intent, cancels pending timers on leave/blur/close,
-checks online/visibility/Save-Data/slow-network state, and deduplicates in-flight
-loads. Expensive descriptors opt out with `prefetch: "never"`; explicit app opens
-still use the normal loader. No project-specific app-id blacklist lives in AppShell.
-
-Shared graph fitting waits for node measurements and uses both canvas width and
-height so short landscape windows keep their trigger readable. Only the responsive
-fit controller owns initial fitting; explicit Fit still shows the full graph.
-Geist Mono keeps its original local font, fallback stack and root CSS variable,
-with `preload: false`; no font CDN or external runtime dependency is introduced.
 
 Optional background-removal engines/models, model quality defaults, production
 artifact packaging and build-cache retention are unchanged. Do not delete WASM
@@ -184,11 +165,11 @@ scan is not enough to merge a dependency change: the repository `Verify` job mus
 and patch updates are grouped to reduce PR noise. Major toolchain updates are evaluated separately
 because they can require source or configuration migrations.
 
-`eslint` 10 and TypeScript 7 are temporarily ignored in `.github/dependabot.yml`: the current
-Next.js ESLint plugin stack fails under ESLint 10, and the current `typescript-eslint` stack rejects
-TypeScript 7. Remove an ignore only after the isolated candidate passes typecheck, lint, repository
-checks, and the out-of-tree production build. This is a compatibility hold, not a permanent version
-pin and not an exemption from Dependabot security updates.
+ESLint 10 (`eslint@^10.0.0`, `@eslint/js@^10.0.1`) is active on `main` after removing Next.js and its
+legacy ESLint plugin stack. TypeScript 7 remains temporarily held in `.github/dependabot.yml` while
+`typescript-eslint` completes TypeScript 7 compatibility. Remove an ignore only after the isolated
+candidate passes typecheck, lint, repository checks, and the out-of-tree production build. This is a
+compatibility hold, not a permanent version pin and not an exemption from Dependabot security updates.
 
 ### Security scanners run as your own uid, never as root
 
@@ -247,27 +228,28 @@ that only regenerate this file, so a commit that edits prose still adds a line a
 `docs/CHANGELOG.md` stale. That is precisely how this rule got written: three separate
 `docs/`-only commits in one session each needed a second commit to regenerate the file.
 
-**`bun run build` now refuses when a live Next/MSO runtime serves the same checkout.**
-`next start` loads the build manifest at boot; overwriting `.next` under the live
-process makes the already-served HTML reference chunk hashes that no longer exist on
-disk → every JS/CSS chunk 404/500s → **the live site is broken until you restart**.
+**`bun run build` refuses when a live MSO runtime serves the same checkout.**
+Overwriting `frontend/svelte/build` under a live server can make already-served HTML reference
+chunk hashes that no longer exist on disk → **the live site breaks until you restart**.
 
 Use `mso build` for the normal out-of-tree compile proof and `mso deploy` for a
 production replacement. To test runtime behaviour without risking prod, use a
-**separate checkout / a demo instance** on a different port — e.g. a build with `NEXT_PUBLIC_OS_DEMO=1` (no login,
-no host access, forced mock data), served on `:4006` via its own systemd unit. For a
+**separate checkout / a demo instance** on a different port, built with `MSO_DEMO_MODE=1` and
+served with `NEXT_PUBLIC_OS_DEMO=1` on `:4006` via its own systemd unit. For a
 non-destructive static check, `bun run typecheck && bun run lint` is the cheap gate.
 
 Recovery if a chunk mismatch is live: wait for any active self-update finalizer to
 finish, then run `mso update --rebuild` and re-run the post-deploy smoke check.
 
-## Package manager: bun installs, Node runs
+## Package manager: Bun runs the server
 
-**bun is the installer. The runtime is still Node 22** — `.nvmrc` and `engines.node`
-mean what they say, and prod's `ExecStart` is `npm run start`. `next`, `tsc`, `eslint`
-and `vitest` all ship a `#!/usr/bin/env node` shebang, and `bun run <script>` honours a
-shebang, so the tools execute under Node exactly as before. Migrated from pnpm 10.32.1
-on 2026-08-03; `bun.lock` is committed and `pnpm-lock.yaml` is gone.
+**Bun is the package manager and the HTTP server.** Prod `ExecStart` is
+`bun scripts/server.mjs`. `tsc`, `eslint`, and `vitest` still ship a
+`#!/usr/bin/env node` shebang, and `bun run <script>` honours a shebang, so those
+tools execute under Node. `.nvmrc` and `engines.node` pin that tool runtime.
+`node-pty` is built against the Node ABI. The locked node-gyp cache in
+`scripts/install/node-gyp.sh` is the one installer step that still calls `npm ci`.
+Migrated from pnpm on 2026-08-03; `bun.lock` is committed and `pnpm-lock.yaml` is gone.
 
 Three things that will bite:
 
@@ -288,28 +270,6 @@ them. `sharp` was a third entry until 0.35.0 removed its install script entirely
 NOT add it to `trustedDependencies` to "restore" anything.
 
 For deeper Files/Settings and Preview acceptance, run `bash scripts/verify-build.sh --extended`. It reuses the isolated production build and synthetic credentials; legacy browser scripts no longer read deployment secrets. Media samples skip only when ffmpeg or a system PDF is unavailable.
-
-## Next ESLint glob dependency
-
-Next ESLint keeps fast-glob 3.3.1 and its filesystem traversal unchanged. Its only
-micromatch consumer uses scan/makeRe (forwarders to picomatch) and brace expansion.
-The exact npm alias to picomatch 2.3.2 retains the original matcher. A versioned Bun
-patch replaces only brace expansion with brace-expansion 5.0.12, removing braces.
-Both replacements are MIT-licensed maintained npm packages. All lint rules and
-security scans remain enabled without advisory exceptions. A matching patch for
-brace-expansion's CommonJS and ESM entrypoints turns every count, encoded-length,
-depth and rewrite limit into an error, preventing silent partial lint discovery.
-
-Expansion fails closed above 4096 input characters, 32 nested brace levels or
-1000 expanded results. Escape handling and deduplication remain covered by tests.
-The output-length budget is bounded by input length times the result limit.
-On dependency upgrades, recheck the sole consumer and the matching/expansion API,
-regenerate or remove the patch with `bun patch`, then run
-`scripts/next-eslint-root-dirs.test.ts`, a clean frozen install, raw audit and full
-gates. The regression fixtures preserve literal/relative, trailing-slash, recursive,
-brace, extglob, negative, hidden, symlink and Windows-normalized roots and actual
-Next link-rule enforcement. Broader tinyglobby/glob replacements were rejected
-because differential tests found behavior changes.
 
 ## Locked native build bootstrap
 

@@ -3,11 +3,18 @@
 // from Node; process inventory uses fixed platform commands without shell input.
 import os from "os";
 import { promises as fs } from "fs";
-import type { Process, SysStats } from "@/lib/os-api/types";
+import type { Process, SysStats } from "@/lib/contracts/os-api";
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 
 const execFileAsync = promisify(execFile);
+
+/** The aggregate `cpu` line. Fields 9 and 10 (guest, guest_nice) are already counted
+ *  inside user and nice, so summing them reads a KVM host as busier than it is. */
+export function parseCpuTimes(stat: string): { idle: number; total: number } {
+  const n = stat.split("\n")[0].trim().split(/\s+/).slice(1, 9).map(Number);
+  return { idle: (n[3] || 0) + (n[4] || 0), total: n.reduce((a, b) => a + (b || 0), 0) };
+}
 
 async function cpuSample(): Promise<{ idle: number; total: number }> {
   if (process.platform !== "linux") {
@@ -18,14 +25,32 @@ async function cpuSample(): Promise<{ idle: number; total: number }> {
     };
   }
   try {
-    const line = (await fs.readFile("/proc/stat", "utf8")).split("\n")[0];
-    const n = line.trim().split(/\s+/).slice(1).map(Number);
-    const idle = (n[3] || 0) + (n[4] || 0);
-    const total = n.reduce((a, b) => a + (b || 0), 0);
-    return { idle, total };
+    return parseCpuTimes(await fs.readFile("/proc/stat", "utf8"));
   } catch {
     return { idle: 0, total: 0 };
   }
+}
+
+// Container plumbing. A packet for a container crosses its veth, the bridge and the
+// uplink, so adding these to the uplink reported Docker traffic three times over.
+const RELAY_IFACE = /^(?:veth|docker\d|br-|virbr|vnet|cni|flannel|cali|lxc|ifb|dummy)/;
+
+export function parseNetTotals(raw: string): { rx: number; tx: number } {
+  let rx = 0;
+  let tx = 0;
+  for (const line of raw.split("\n").slice(2)) {
+    const colon = line.indexOf(":");
+    if (colon < 0) continue;
+    const iface = line.slice(0, colon).trim();
+    if (!iface || iface === "lo" || RELAY_IFACE.test(iface)) continue;
+    const cols = line.slice(colon + 1).trim().split(/\s+/);
+    if (cols.length < 9) continue;
+    const r = Number(cols[0]);
+    const t = Number(cols[8]);
+    if (Number.isFinite(r) && r >= 0) rx += r;
+    if (Number.isFinite(t) && t >= 0) tx += t;
+  }
+  return { rx, tx };
 }
 
 // CPU% needs two /proc/stat samples. Taking both inside one request means every
@@ -39,28 +64,50 @@ async function cpuSample(): Promise<{ idle: number; total: number }> {
 // being "now" — a sample from ten minutes ago would report the ten-minute average
 // as the current load. Outside the window we fall back to the honest two-sample
 // read, so correctness never depends on how often someone happens to be polling.
+async function netSample(): Promise<{ rx: number; tx: number } | null> {
+  if (process.platform !== "linux") return null;
+  try {
+    return parseNetTotals(await fs.readFile("/proc/net/dev", "utf8"));
+  } catch {
+    return null;
+  }
+}
+
 const REUSE_MIN_MS = 200;
 const REUSE_MAX_MS = 10_000;
-let lastSample: { at: number; idle: number; total: number } | null = null;
+let lastSample: { at: number; idle: number; total: number; net: { rx: number; tx: number } | null } | null = null;
 
 export async function stats(): Promise<SysStats> {
   const now = Date.now();
   const prev = lastSample;
   const reusable = prev && now - prev.at >= REUSE_MIN_MS && now - prev.at <= REUSE_MAX_MS;
 
-  let a: { idle: number; total: number };
+  let a: { at: number; idle: number; total: number; net: { rx: number; tx: number } | null };
   if (reusable) {
     a = prev;
   } else {
-    a = await cpuSample();
+    const [cpuA, netA] = await Promise.all([cpuSample(), netSample()]);
+    a = { at: Date.now(), ...cpuA, net: netA };
     await new Promise((r) => setTimeout(r, 120));
   }
-  const b = await cpuSample();
-  lastSample = { at: Date.now(), idle: b.idle, total: b.total };
+  const [b, netB] = await Promise.all([cpuSample(), netSample()]);
+  const endAt = Date.now();
+  lastSample = { at: endAt, idle: b.idle, total: b.total, net: netB };
 
   const dt = b.total - a.total;
   const di = b.idle - a.idle;
   const pct = dt > 0 ? Math.max(0, Math.min(100, Math.round((1 - di / dt) * 100))) : 0;
+
+  let net = { rx: 0, tx: 0 };
+  const elapsedSec = (endAt - a.at) / 1000;
+  if (a.net && netB && elapsedSec > 0) {
+    const drx = netB.rx - a.net.rx;
+    const dtx = netB.tx - a.net.tx;
+    net = {
+      rx: drx > 0 ? Math.round(drx / elapsedSec) : 0,
+      tx: dtx > 0 ? Math.round(dtx / elapsedSec) : 0,
+    };
+  }
 
   let disk = { used: 0, total: 0 };
   try {
@@ -75,7 +122,7 @@ export async function stats(): Promise<SysStats> {
     cpu: { pct, cores: os.cpus().length },
     mem: { used: os.totalmem() - os.freemem(), total: os.totalmem() },
     disk,
-    net: { rx: 0, tx: 0 },
+    net,
     uptime: os.uptime() * 1000,
   };
 }

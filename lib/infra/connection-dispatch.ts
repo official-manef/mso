@@ -1,3 +1,4 @@
+import { providerOperation } from "./provider-operations";
 import { queryComposioInventory } from "./composio-inventory";
 import { isGoogleProvider, GOOGLE_APP_PROVIDER, googlePublicOrigin } from "./google-native-config";
 import { bindGoogleApp, disconnectGoogle, runNativeGoogle, nativeGoogleStatus, googleOperations } from "./google-native";
@@ -13,7 +14,13 @@ import { CONVEX_OPERATION_SUPPORT } from "./types";
 import { doctorInfraProvider, ensureDokployProject, listDokployApplications, listDokployDeployments, readDokployDeploymentLogs, listDokployGitProviders, listDokployGithubRepositories, ensureDokployGithubApplication, ensureDokployApplicationDomain, recoverDokployPublicGithubToHttpsGit, deployDokployApplication, configureDokployDockerfileBuild, listDokployProjects, listCloudflareZones, upsertCloudflareDns, upsertDokployPublicBuildEnv, upsertHostingerDns, listHostingerMailOrders, getHostingerMailPlan, listHostingerMail, listHostingerMailLogs, mutateHostingerMail } from "./clients";
 import { isInfraProviderId, canonicalProviderId, resolveProviderId, convexDeploymentKind } from "./catalog";
 import { callNamedMcpConnectionTool, listNamedMcpConnectionTools } from "./mcp-connection";
+import { isMcpProvider, type McpProviderId } from "./mcp-endpoints";
+import { mcpPublicOrigin } from "./mcp-oauth-flow";
+import { disconnectMcp } from "./mcp-oauth-tokens";
+import { CUSTOM_API_PROVIDER } from "./custom-api-config";
+import { runCustomApi } from "./custom-api";
 import { connectionAddressPath } from "./connection-address";
+import { isSnapshotOperation, runSnapshotOperation } from "./convex-snapshot-operations";
 export const safeActionInput=(input:Record<string,unknown>)=>Object.fromEntries(Object.entries(input).filter(([key])=>key!=="workflow_id"));
 export const selectionFrom=(a:Record<string,unknown>):ConnectionSelector=>({user:typeof a.user==="string"?a.user:undefined,connection:typeof a.connection==="string"?a.connection:undefined,cwd:typeof a.cwd==="string"?a.cwd:undefined});
 export async function manageIntegrationAction(raw:Record<string,unknown>){
@@ -28,11 +35,12 @@ export async function manageIntegrationAction(raw:Record<string,unknown>){
     if(a.provider!=="convex"&&a.provider!=="convex-cloud")throw new IntegrationError("provider_operation_mismatch");
     return importConvexCliPersonalConnection(selectionFrom(a));
   }
-  if(a.action==="connection.authorize"&&isGoogleProvider(String(a.provider))){
+  if(a.action==="connection.authorize"&&(isGoogleProvider(String(a.provider))||isMcpProvider(String(a.provider)))){
     if(a.confirm!==true)throw new IntegrationError("confirmation_required",403);
     if(Object.keys(a).some(k=>!["action","confirm","user","provider","connection"].includes(k)))throw new IntegrationError("invalid_management_fields");
-    const route=await resolveIntegration(String(a.provider),selectionFrom(a));
-    return{user:route.user,provider:a.provider,connection:route.id,authorization:"owner-browser-required",openPath:googlePublicOrigin()+connectionAddressPath({provider:String(a.provider),user:route.user,connection:route.id})};
+    const route=await resolveIntegration(String(a.provider),selectionFrom(a)),mcp=isMcpProvider(String(a.provider));
+    if(mcp&&route.authMethod!=="oauth2")throw new IntegrationError("mcp_oauth_connection_required",409);
+    return{user:route.user,provider:a.provider,connection:route.id,authorization:"owner-browser-required",openPath:(mcp?mcpPublicOrigin():googlePublicOrigin())+connectionAddressPath({provider:String(a.provider),user:route.user,connection:route.id})};
   }
   if(a.action!=="connection.authorize")return integrationManage(a);
   if(a.confirm!==true)throw new IntegrationError("confirmation_required",403);
@@ -49,10 +57,12 @@ export async function executeIntegrationAction(raw:Record<string,unknown>){
     // Spread first so the operation itself and the confirmation flag cannot be overridden.
     return integrationManage({...demoArgs as Record<string,unknown>,action:operation,confirm:a.confirm===true});
   }
-  if(operation==="dokploy.application.publicEnv.upsert"){
+  if(operation==="dokploy.application.publicEnv.upsert" || operation==="vercel.env.upsertPublic"){
     const {arguments:operationArgs,...meta}=a;metadataOnly(meta);
     const args=operationArgs;if(!args||typeof args!=="object"||Array.isArray(args))throw new IntegrationError("invalid_tool_arguments");
-    if(Object.keys(args).some(k=>!["applicationId","key","value","redeploy"].includes(k)))throw new IntegrationError("invalid_tool_arguments");
+    const {value,...rest}=args as Record<string,unknown>;
+    if(typeof value!=="string" || (operation==="dokploy.application.publicEnv.upsert"&&Object.keys(args).some(k=>!["applicationId","key","value","redeploy"].includes(k))))throw new IntegrationError("invalid_tool_arguments");
+    metadataOnly(rest);
   }else metadataOnly(a);
   if(Object.keys(a).some(k=>!["user","provider","connection","operation","arguments","tool","confirm"].includes(k)))throw new IntegrationError("invalid_execution_fields");
   const user=identity(a.user,"user"),provider=identity(a.provider,"provider"),connection=identity(a.connection,"connection"),selection={user,connection};
@@ -63,6 +73,12 @@ export async function executeIntegrationAction(raw:Record<string,unknown>){
   if(operation==="verify")return withIntegrationSelection(selection,()=>{if(!isInfraProviderId(provider))throw new IntegrationError("unknown_provider");return doctorInfraProvider(resolveProviderId(provider)!);});
   if(a.confirm!==true)throw new IntegrationError("confirmation_required",403);
   const args=a.arguments??{};if(!args||typeof args!=="object"||Array.isArray(args))throw new IntegrationError("invalid_tool_arguments");
+  if(isSnapshotOperation(operation)){
+    if(canonical!=="convex")throw new IntegrationError("provider_operation_mismatch");
+    if(route.source!=="direct")throw new IntegrationError("external_source_requires_own_executor",409);
+    if(convexDeploymentKind(await directConnectionValues(provider,selection))==="self-hosted")throw new IntegrationError("convex_operation_unsupported_for_kind",409);
+    return withIntegrationSelection(selection,async()=>({identity:route,result:await runSnapshotOperation(operation,args as Record<string,unknown>,user,connection)}));
+  }
   if(isGoogleProvider(provider)){
     if(route.source!=="direct")throw new IntegrationError("google_native_connection_required",409);
     const body=args as Record<string,unknown>;
@@ -71,6 +87,7 @@ export async function executeIntegrationAction(raw:Record<string,unknown>){
     return runNativeGoogle(provider,selection,operation,body);
   }
   if(operation==="composio.tool"||operation==="composio.tools.list")return composioOperation(provider,selection,operation,String(a.tool),args as Record<string,unknown>);
+  const mcpProvider:McpProviderId=isMcpProvider(provider)?provider:"mcp";
   const verbs:Record<string,{provider:string;fields:string[];run:()=>Promise<unknown>}>= {
     "dokploy.projects.list":{provider:"dokploy",fields:[],run:()=>listDokployProjects()},
     "dokploy.applications.list":{provider:"dokploy",fields:["projectId"],run:()=>listDokployApplications(String((args as Record<string,unknown>).projectId))},
@@ -100,11 +117,13 @@ export async function executeIntegrationAction(raw:Record<string,unknown>){
     "hostinger.mail.list":{provider:"hostinger",fields:["orderId","resource","page"],run:()=>listHostingerMail((args as Record<string,unknown>).orderId,(args as Record<string,unknown>).resource,(args as Record<string,unknown>).page as number)},
     "hostinger.mail.logs.list":{provider:"hostinger",fields:["orderId","kind","page"],run:()=>listHostingerMailLogs((args as Record<string,unknown>).orderId,(args as Record<string,unknown>).kind,(args as Record<string,unknown>).page as number)},
     "hostinger.mail.mutate":{provider:"hostinger",fields:["orderId","mailboxId","aliasId","forwarderId","autoreplyId","catchallId","localPart","destination","keepCopy","subject","body","displayName","startsAt","endsAt","action"],run:()=>mutateHostingerMail(String((args as Record<string,unknown>).action),args as Record<string,unknown>)},
-    "mcp.tools.list":{provider:"mcp",fields:[],run:()=>listNamedMcpConnectionTools(selection)},
-    "mcp.tool":{provider:"mcp",fields:["name","arguments"],run:()=>callNamedMcpConnectionTool(selection,String((args as Record<string,unknown>).name??""),((args as Record<string,unknown>).arguments&&typeof (args as Record<string,unknown>).arguments==="object"&&!Array.isArray((args as Record<string,unknown>).arguments)?(args as Record<string,unknown>).arguments:{} ) as Record<string,unknown>)},
+    "custom-api.request":{provider:CUSTOM_API_PROVIDER,fields:["method","path","query","body"],run:()=>runCustomApi(selection,args as Record<string,unknown>)},
+    "mcp.disconnect":{provider:mcpProvider,fields:[],run:()=>disconnectMcp(mcpProvider,selection)},
+    "mcp.tools.list":{provider:mcpProvider,fields:[],run:()=>listNamedMcpConnectionTools(selection,mcpProvider)},
+    "mcp.tool":{provider:mcpProvider,fields:["name","arguments"],run:()=>callNamedMcpConnectionTool(selection,String((args as Record<string,unknown>).name??""),((args as Record<string,unknown>).arguments&&typeof (args as Record<string,unknown>).arguments==="object"&&!Array.isArray((args as Record<string,unknown>).arguments)?(args as Record<string,unknown>).arguments:{} ) as Record<string,unknown>,mcpProvider)},
 
   };
-  const verb=verbs[operation];if(!verb||verb.provider!==canonical)throw new IntegrationError("provider_operation_mismatch");
+  const verb=providerOperation(operation,args as Record<string,unknown>,selection) ?? verbs[operation];if(!verb||verb.provider!==canonical)throw new IntegrationError("provider_operation_mismatch");
   if(route.source!=="direct")throw new IntegrationError("external_source_requires_own_executor",409);
   if(Object.keys(args).some(k=>!verb.fields.includes(k)))throw new IntegrationError("invalid_tool_arguments");
   // Self-hosted Convex shares the provider id but not every operation. Refuse the
@@ -113,7 +132,7 @@ export async function executeIntegrationAction(raw:Record<string,unknown>){
   if(canonical==="convex"){
     const support=CONVEX_OPERATION_SUPPORT.find(row=>row.operation===operation);
     if(support){
-      const kind=convexDeploymentKind(await directConnectionValues(canonical,selection));
+      const kind=convexDeploymentKind(await directConnectionValues(provider,selection));
       const availability=kind==="self-hosted"?support.selfHosted:support.cloud;
       if(availability!=="supported"){
         const error=new IntegrationError("convex_operation_unsupported_for_kind",409);

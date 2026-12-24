@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { NextRequest } from "next/server";
+import { MsoRequest } from "@/lib/http/mso-fetch";
 
 const TEMPLATE = "{id}.mso.example.com";
 
@@ -13,13 +13,13 @@ function req(
   host: string,
   path: string,
   init: { method?: string; headers?: HeadersInit; body?: string } = {},
-): NextRequest {
+): MsoRequest {
   const headers = new Headers(init.headers);
   headers.set("host", host);
-  return new NextRequest(`https://${host}${path}`, { ...init, headers });
+  return new MsoRequest(`https://${host}${path}`, { ...init, headers });
 }
 
-const rewriteOf = (res: Response) => res.headers.get("x-middleware-rewrite");
+const rewriteOf = (res: Response) => res.headers.get("x-mso-rewrite");
 
 afterEach(() => {
   vi.unstubAllEnvs();
@@ -71,7 +71,7 @@ describe("single-origin mode (template unset) is unchanged", () => {
     const csp = res.headers.get("content-security-policy")!;
     expect(csp).toContain("frame-ancestors 'none'");
     expect(csp).toMatch(/script-src 'self' 'nonce-[^']+' 'strict-dynamic'/);
-    expect(res.headers.get("x-middleware-request-x-nonce")).toBeTruthy();
+    expect(res.headers.get("x-mso-request-x-nonce")).toBeTruthy();
   });
 
   it("waves through the paths the matcher used to exclude, with no policy", async () => {
@@ -84,7 +84,7 @@ describe("single-origin mode (template unset) is unchanged", () => {
       const res = await proxy(req("mso.example.com", path));
       expect(res.status).toBe(200);
       expect(res.headers.get("content-security-policy")).toBeNull();
-      expect(res.headers.get("x-middleware-request-x-nonce")).toBeNull();
+      expect(res.headers.get("x-mso-request-x-nonce")).toBeNull();
     }
   });
 
@@ -114,7 +114,7 @@ describe("single-origin mode (template unset) is unchanged", () => {
       const res = await proxy(req("mso.example.com", path));
       expect(res.status).toBe(200);
       expect(res.headers.get("content-security-policy")).toBeNull();
-      expect(res.headers.get("x-middleware-request-x-nonce")).toBeNull();
+      expect(res.headers.get("x-mso-request-x-nonce")).toBeNull();
     }
   });
 
@@ -156,7 +156,7 @@ describe("single-origin mode (template unset) is unchanged", () => {
       }),
     );
     expect(res.status).toBe(404);
-    expect(res.headers.get("x-middleware-rewrite")).toBeNull();
+    expect(res.headers.get("x-mso-rewrite")).toBeNull();
   });
 
   it("allows cross-origin workflow webhook triggers while keeping workflow management CSRF-protected", async () => {
@@ -179,6 +179,72 @@ describe("single-origin mode (template unset) is unchanged", () => {
     );
     expect(management.status).toBe(403);
     expect(await management.json()).toEqual({ error: "cross_origin_blocked" });
+
+    for (const [path, status] of [
+      ["/api/v1/channels/discord/x", 200],
+      ["/api/v1/channels/telegram/x", 200],
+      ["/api/v1/channels", 403],
+    ] as const) {
+      const inbound = await proxy(req("mso.example.com", path, { method: "POST", headers: { "sec-fetch-site": "cross-site" }, body: "{}" }));
+      expect(inbound.status).toBe(status);
+    }
+  });
+
+  it("blocks cross-origin and same-site POST /oauth/authorize while keeping GET /oauth/authorize nonced and MCP protocol routes exempt", async () => {
+    const proxy = await loadProxy("");
+    const deniedHeaders: Array<Record<string, string>> = [
+      { "sec-fetch-site": "same-site" }, { "sec-fetch-site": "cross-site" },
+      { origin: "https://hermes.mso.example.com" }, {},
+    ];
+    for (const headers of deniedHeaders) {
+      const denied = await proxy(req("mso.example.com", "/oauth/authorize", { method: "POST", headers }));
+      expect(denied.status).toBe(403);
+      expect(await denied.json()).toEqual({ error: "cross_origin_blocked" });
+    }
+    const trailingSlashDenied = await proxy(req("mso.example.com", "/oauth/authorize/", { method: "POST", headers: { "sec-fetch-site": "same-site" } }));
+    expect(trailingSlashDenied.status).toBe(403);
+
+    const allowedHeaders: Array<Record<string, string>> = [
+      { "sec-fetch-site": "same-origin" }, { origin: "https://mso.example.com" },
+      { cookie: "__Host-session=signed-token" },
+    ];
+    for (const headers of allowedHeaders) {
+      const allowed = await proxy(req("mso.example.com", "/oauth/authorize", { method: "POST", headers }));
+      expect(allowed.status).toBe(200);
+      expect(allowed.headers.get("content-security-policy")).toMatch(/'nonce-[^']+'/);
+    }
+
+    const consentPage = await proxy(req("mso.example.com", "/oauth/authorize?client_id=test"));
+    expect(consentPage.status).toBe(200);
+    expect(consentPage.headers.get("content-security-policy")).toMatch(/'nonce-[^']+'/);
+    expect(consentPage.headers.get("x-frame-options")).toBe("DENY");
+
+    for (const [path, method] of [["/mcp", "POST"], ["/oauth/token", "POST"], ["/oauth/register", "POST"], ["/.well-known/oauth-authorization-server", "GET"]] as const) {
+      const res = await proxy(req("mso.example.com", path, { method, headers: { "sec-fetch-site": "cross-site" } }));
+      expect(res.status).toBe(200);
+      expect(res.headers.get("content-security-policy")).toBeNull();
+    }
+  });
+
+  it("enforces path boundaries on excluded static prefixes and stamps X-Frame-Options: DENY on documents only", async () => {
+    const proxy = await loadProxy("");
+    const immutableAsset = await proxy(req("mso.example.com", "/_app/immutable/entry/app.js"));
+    expect(immutableAsset.status).toBe(200);
+    expect(immutableAsset.headers.get("content-security-policy")).toBeNull();
+
+    for (const bypassPath of ["/_app/immutable", "/_app/immutable/", "/_app/immutable-evil", "/_next/static-evil", "/_next/image-evil", "/favicon.ico.html"]) {
+      const res = await proxy(req("mso.example.com", bypassPath));
+      expect(res.status).toBe(200);
+      expect(res.headers.get("content-security-policy")).toMatch(/'nonce-[^']+'/);
+      expect(res.headers.get("x-frame-options")).toBe("DENY");
+    }
+
+    // Legitimately framed API/embed routes own their own X-Frame-Options: SAMEORIGIN.
+    for (const framedPath of ["/api/v1/features/demo/index.html", "/integrations/embed", "/integrations/manager"]) {
+      const res = await proxy(req("mso.example.com", framedPath));
+      expect(res.status).toBe(200);
+      expect(res.headers.get("x-frame-options")).toBeNull();
+    }
   });
 
 });

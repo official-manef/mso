@@ -15,6 +15,15 @@ describe("integration connection registry", () => {
     expect(connectionMethods("github", "direct")[0]?.label).toBe("Personal access token fallback");
   });
 
+  it("offers Cloudflare provider OAuth separately from direct credentials and Composio", () => {
+    expect(connectionSources("cloudflare")).toEqual(["direct", "composio", "native-mcp"]);
+    const [native] = connectionMethods("cloudflare", "native-mcp");
+    expect(native).toMatchObject({ id: "provider-oauth", fields: [] });
+    expect(native.guidance.steps.join(" ")).toContain("https://mcp.cloudflare.com/mcp");
+    expect(native.guidance.reference).toContain("servers-for-cloudflare/");
+    expect(connectionMethods("cloudflare", "direct")[0].fields.some(f => f.key === "apiToken" && f.required)).toBe(true);
+  });
+
   it("does not reorder unrelated providers", () => {
     expect(connectionSources("vercel")).toEqual(["direct", "composio", "native-mcp"]);
   });
@@ -93,6 +102,11 @@ describe("integration connection registry", () => {
     }
     // Every operation the dispatcher knows is classified; no silent 404 path.
     expect(CONVEX_OPERATION_SUPPORT.map((row) => row.operation).sort()).toEqual([
+      "convex.teams.list",
+      "convex.projects.list",
+      "convex.project.create",
+      "convex.deployKey.create",
+      "convex.env.secretSetup",
       "convex.canonical.get",
       "convex.canonical.set",
       "convex.customDomain.ensure",
@@ -100,6 +114,12 @@ describe("integration connection registry", () => {
       "convex.env.presence",
       "convex.project.deploy",
       "convex.snapshot.import",
-    ]);
+      "convex.snapshot.commit",
+      "convex.snapshot.export",
+      "convex.snapshot.list",
+      "convex.snapshot.prepare",
+      "convex.snapshot.status",
+      "convex.snapshot.verify",
+    ].sort());
   });
 });

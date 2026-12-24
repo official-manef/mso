@@ -80,6 +80,7 @@ Commands:
   unit *               logs | start | stop | restart for exact allowlisted units
   packages             Cached package-update visibility (never applies updates)
   slice-resources      Per-slice resource budget vs measured usage
+  ai-usage [--refresh] Owner-only AI provider quota snapshot (read-only)
   cleanup [--run]      Preview categories; writes require preview_id, confirm and selected ids
   memory-backup *      Local memory snapshot: preview | history | create | verify (memory-backup --help)
   status               Public service status (no session needed)
@@ -157,6 +158,7 @@ Commands:
   build                Compile HEAD out-of-tree (safe against the live checkout)
   deploy               Rebuild active service with runtime quiesce/restore
   update [--rebuild]   Update safely from the configured channel; works even when the web runtime is down
+  update --rust-restart on|off  Allow verified updates to restart this checkout's Rust user service
   update --auto on|off Enable/disable the nightly unattended update timer
   update --channel stable|main  Follow release tags (stable) or rolling main
   update status        Show the channel, timer state and last unattended attempt

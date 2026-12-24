@@ -1,6 +1,6 @@
 // Socket authorization policy; live forwarding is exercised in socket-lifetime.test.ts.
 import { describe, expect, it, vi } from "vitest";
-import { NextRequest } from "next/server";
+import { MsoRequest } from "@/lib/http/mso-fetch";
 import { createManagedAppCookie } from "./lib/managed-apps/session";
 vi.hoisted(() => { process.env.NEXT_PUBLIC_MANAGED_APP_HOST_TEMPLATE = "{id}.mso.example.com"; });
 
@@ -20,10 +20,10 @@ async function loadProxy(template: string) {
 }
 
 /** As it arrives from Traefik: passHostHeader:true, so Host is the public name. */
-function req(host: string, path: string, headers: Record<string, string> = {}): NextRequest {
+function req(host: string, path: string, headers: Record<string, string> = {}): MsoRequest {
   const h = new Headers(headers);
   h.set("host", host);
-  return new NextRequest(`https://${host}${path}`, { headers: h });
+  return new MsoRequest(`https://${host}${path}`, { headers: h });
 }
 
 type Decision = Awaited<ReturnType<typeof import("./lib/managed-apps/socket-policy").socketPolicy>>;
@@ -65,11 +65,15 @@ describe("WebSocket upgrade on an app host", () => {
     expect(rewriteOf(res)).toBe(`${GATEWAY}/chat?tab=1`);
   });
 
-  it("requires operator or owner for a managed-app upgrade", async () => {
+  it("honours each managed app's minimum role on upgrade", async () => {
     const proxy = await load();
     approved.role = "viewer";
     expect(await proxy(upgradeReq("openclaw.mso.example.com", "/chat", session()))).toBeNull();
+    // OpenClaw exposes an agent terminal, so its dashboard is owner-only after the
+    // December audit; operator keeps the operator-level apps (9Router, n8n).
     approved.role = "operator";
+    expect(await proxy(upgradeReq("openclaw.mso.example.com", "/chat", session()))).toBeNull();
+    approved.role = "owner";
     expect(rewriteOf(await proxy(upgradeReq("openclaw.mso.example.com", "/chat", session())))).toBe(`${GATEWAY}/chat`);
   });
 

@@ -68,3 +68,38 @@ ab663bb5ea26be4fb3e4f640e7224c46c23fa7f7:lib/infra/convex-migrate.test.ts:generi
 # request leaves the process. Scoped to the exact commit, file, rule and line.
 3bf32e81b7f4fcae1acfc2daf2dd6e09672125f1:app/api/internal/socket-policy/route.test.ts:generic-api-key:13
 f7191783360a273a874d99a2caf456ce149ec39a:app/api/internal/socket-policy/route.test.ts:generic-api-key:13
+
+# Reviewed RFC 6455 §1.3 example Sec-WebSocket-Key ("the sample nonce" base64) in loopback
+# Rust unit tests. Current source uses low-entropy "AAAAAAAAAAAAAAAAAAAAAA==".
+b2442b3272d5fdda2cc6d9a1d07aac107a67b0cf:rust-shell/crates/mso-shell-core/src/server.rs:generic-api-key:502
+b2442b3272d5fdda2cc6d9a1d07aac107a67b0cf:rust-shell/crates/mso-shell-core/src/server.rs:generic-api-key:513
+918e78fcb8d45d1c97ef14f794d2e9378aa9c83c:rust-shell/crates/mso-shell-core/src/server.rs:generic-api-key:1083
+918e78fcb8d45d1c97ef14f794d2e9378aa9c83c:rust-shell/crates/mso-shell-core/src/server.rs:generic-api-key:1094
+
+# Reviewed synthetic journal-redaction fixtures in lib/host/services.test.ts (December audit
+# lane 05). The literals are fake credential shapes that exist only to prove serviceLogs and
+# its diagnostic are redacted; every journalctl call is a mocked shell script. Fingerprints
+# cover the seed commit, the lane commit, and the integration merge that carried them.
+65a4b7865b094bbbf9bc3cfa0efdb3076de6b3a3:lib/host/services.test.ts:generic-api-key:55
+65a4b7865b094bbbf9bc3cfa0efdb3076de6b3a3:lib/host/services.test.ts:generic-api-key:71
+96bd781bafba66df24cd9018302242fc113a5ff6:lib/host/services.test.ts:generic-api-key:55
+96bd781bafba66df24cd9018302242fc113a5ff6:lib/host/services.test.ts:generic-api-key:71
+7613567124821ba47c347ecf9ece685dc9f1edf1:lib/host/services.test.ts:generic-api-key:55
+7613567124821ba47c347ecf9ece685dc9f1edf1:lib/host/services.test.ts:generic-api-key:71
+
+# The #473 squash commit carried the same reviewed journal fixtures onto main under a new
+# SHA. Exact squash fingerprints only; the fixture itself now builds its strings at runtime.
+020e11cd87ccaf25026edbe020e3b8d72eaf33b9:lib/host/services.test.ts:generic-api-key:55
+020e11cd87ccaf25026edbe020e3b8d72eaf33b9:lib/host/services.test.ts:generic-api-key:71
+
+# This branch's own update merge (beb07140) carried the pre-runtime fixture while it merged
+# main 020e11cd. The fixture is runtime-assembled from 9375d74b onward, so only the exact
+# historical fingerprints remain.
+beb07140e13def400d08c6f60a478afa539ca1ed:lib/host/services.test.ts:generic-api-key:55
+beb07140e13def400d08c6f60a478afa539ca1ed:lib/host/services.test.ts:generic-api-key:71
+
+# This branch's earlier main merge (e2fe4e34) carried the pre-runtime journal fixture.
+# The fixture is runtime-assembled after f015fe3f, so only these exact historical
+# fingerprints remain.
+e2fe4e340a3612f027c03ffc03f3827d6626f84f:lib/host/services.test.ts:generic-api-key:55
+e2fe4e340a3612f027c03ffc03f3827d6626f84f:lib/host/services.test.ts:generic-api-key:71

@@ -2,7 +2,6 @@ import {beforeEach,afterEach,describe,it,expect,vi} from "vitest";
 import {promises as fs} from "node:fs";
 import os from "node:os";
 import path from "node:path";
-vi.mock("server-only",()=>({}));
 let root:string,file:string;
 beforeEach(async()=>{root=await fs.mkdtemp(path.join(os.tmpdir(),"mso-model-test-"));file=path.join(root,"infra.json");process.env.OS_INFRA_STORE=file;vi.resetModules();});
 afterEach(async()=>{vi.unstubAllGlobals();delete process.env.OS_INFRA_STORE;await fs.rm(root,{recursive:true,force:true});vi.resetModules();});
@@ -163,4 +162,21 @@ describe("native credential identity core",()=>{
     await expect(f.manage({action:"user.create",confirm:true,user:"constructor"})).rejects.toThrow("invalid_user");
     expect(JSON.stringify(await f.integrationSnapshot())).not.toContain(KEY_A);
   });
+});
+
+it("routes the Cloudflare MCP client without authenticating it against a stored direct token", async () => {
+  const f = await fixture();
+  await f.add("alice", "cloudflare", "domains", "direct", { apiToken: KEY_A });
+  await f.add("alice", "cloudflare", "remote", "provider-oauth", {}, "native-mcp");
+  const target = { user: "alice", connection: "remote" };
+  const endpoint = "https://mcp.cloudflare.com/mcp";
+  const route = await f.resolveIntegration("cloudflare", target);
+  expect(route.execution).toMatchObject({ route: "provider-mcp", endpoint, authorization: "provider-client-owned" });
+  const network = vi.fn();
+  vi.stubGlobal("fetch", network);
+  const { verifyExternalIntegration } = await import("./connection-external");
+  const status = await verifyExternalIntegration("cloudflare", target);
+  expect(status).toMatchObject({ ok: null, endpoint });
+  expect(JSON.stringify([route, status])).not.toContain(KEY_A);
+  expect(network).not.toHaveBeenCalled();
 });

@@ -7,7 +7,7 @@ import { apiError, readJson } from "@/lib/host/request-api";
 import { probeViewerTransport } from "@/lib/camoufox/viewer-transport";
 import { audit } from "@/lib/host/audit-api";
 import { rateLimited } from "@/lib/host/limits-api";
-import { getSessionContext } from "@/lib/auth/require-session";
+import { getSessionActor, getSessionContext } from "@/lib/auth/require-session";
 import { roleAtLeast } from "@/lib/auth/roles";
 import { camoufoxViewerOrigin } from "@/lib/camoufox/origin";
 import { createCamoufoxViewerTicket } from "@/lib/camoufox/viewer-auth";
@@ -25,7 +25,7 @@ export async function handleGetCamoufoxService(req: Request): Promise<Response> 
         return Response.json({ error: "too many viewer probes" }, { status: 429 });
       return Response.json(await probeViewerTransport(), { headers: { "Cache-Control": "no-store" } });
     }
-    return Response.json(await camoufoxStatus());
+    return Response.json(await camoufoxStatus(), { headers: { "Cache-Control": "no-store" } });
   } catch (e) {
     return apiError("camoufox/service", e);
   }
@@ -37,7 +37,7 @@ export async function handlePostCamoufoxService(req: Request): Promise<Response>
     return Response.json({ error: "too many operations" }, { status: 429 });
   }
   try {
-    const { action } = (await readJson(req)) as { action?: unknown };
+    const { action } = ((await readJson(req)) ?? {}) as { action?: unknown };
     if (action !== "start" && action !== "stop") {
       return Response.json({ error: "action must be 'start' or 'stop'" }, { status: 400 });
     }
@@ -45,6 +45,7 @@ export async function handlePostCamoufoxService(req: Request): Promise<Response>
     const status = await setCamoufoxEnabled(action === "start");
     audit({
       action: "camoufox.power",
+      actor: await getSessionActor(),
       target: "camoufox-vnc.service",
       ok: status.running === (action === "start"),
       detail: action,
@@ -55,7 +56,7 @@ export async function handlePostCamoufoxService(req: Request): Promise<Response>
   }
 }
 
-export async function handleGetCamoufoxSession(): Promise<Response> {
+export async function handleGetCamoufoxSession(req: Request): Promise<Response> {
   if (IS_DEMO) return Response.json({ error: "unavailable" }, { status: 404 });
   const context = await getSessionContext();
   if (!context?.session.device_id || !roleAtLeast(context.role, "operator")) {
@@ -68,10 +69,14 @@ export async function handleGetCamoufoxSession(): Promise<Response> {
   }
   const viewerTicket = createCamoufoxViewerTicket(context.session, secret);
 
-  // `turbopackIgnore` is load-bearing, not a comment: PASSWD_FILE comes from the
-  // environment, so Turbopack cannot resolve it statically and would otherwise trace
-  // the whole project (which the release gate treats as a build warning = failure).
-  const password = (await fs.readFile(/* turbopackIgnore: true */ PASSWD_FILE, "utf8").catch(() => "")).trim();
+  const password = (await fs.readFile(PASSWD_FILE, "utf8").catch(() => "")).trim();
+  const headers = { "Cache-Control": "no-store" };
+  if (new URL(req.url).searchParams.get("mode") === "viewer") {
+    return Response.json({
+      hasPassword: Boolean(password), viewerOrigin, viewerTicket,
+      viewerPathPrefix: CAMOUFOX_VIEWER_PUBLIC_PREFIX,
+    }, { headers });
+  }
   if (!password) {
     return Response.json({
       password: null,
@@ -79,7 +84,7 @@ export async function handleGetCamoufoxSession(): Promise<Response> {
       viewerTicket,
       viewerPathPrefix: CAMOUFOX_VIEWER_PUBLIC_PREFIX,
       reason: "no_password_file",
-    });
+    }, { headers });
   }
-  return Response.json({ password, viewerOrigin, viewerTicket, viewerPathPrefix: CAMOUFOX_VIEWER_PUBLIC_PREFIX });
+  return Response.json({ password, viewerOrigin, viewerTicket, viewerPathPrefix: CAMOUFOX_VIEWER_PUBLIC_PREFIX }, { headers });
 }

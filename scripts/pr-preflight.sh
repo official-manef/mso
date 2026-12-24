@@ -41,6 +41,10 @@ printf 'MSO PR preflight | branch=%s | sha=%s | mode=%s\n' "$branch" "$(git rev-
 if [[ "$mode" == local || "$mode" == full ]]; then
   command -v bun >/dev/null 2>&1 || block 'bun is required'
   [[ -d node_modules ]] || block 'install dependencies using bun install --frozen-lockfile'
+  # Check before expensive verification, even when a clean HEAD has a gate receipt.
+  # A pull_request run never defers this check on an untouched feature branch.
+  echo '>> Check generated changelog against committed history'
+  MSO_CHANGELOG_STRICT=1 node scripts/gen-changelog.mjs --check || fail 'regenerate with node scripts/gen-changelog.mjs and commit the result'
   # This already includes typecheck, lint, coverage, policy checks, dependency
   # audit, the isolated build, and mandatory browser journeys. Never replace it
   # with a shortened "green" command.
@@ -56,9 +60,12 @@ if [[ "$mode" == security || "$mode" == full ]]; then
   semgrep_image='semgrep/semgrep@sha256:f1f7b71861c7b28b6e0f661225a2c4f58a484f5d0f182465c6d6b3b22f972ade'
   shellcheck_image='koalaman/shellcheck-alpine@sha256:9955be09ea7f0dbf7ae942ac1f2094355bb30d96fffba0ec09f5432207544002'
   echo '>> Strict Semgrep with pinned CI image'
+  # --timeout: CI runners clear the default 5s/file budget; a laptop does not.
+  # Raising it keeps full coverage instead of skipping large tracked docs that
+  # a secrets rule needs more time to clear. Do not exclude docs from the scan.
   docker run --rm -v "$ROOT:/src:ro" "$semgrep_image" \
     semgrep scan --metrics=off --config=p/javascript --config=p/typescript \
-      --config=p/owasp-top-ten --strict --error /src \
+      --config=p/owasp-top-ten --strict --error --timeout 60 --timeout-threshold 0 /src \
     || fail 'Semgrep failed, including parser warnings; zero findings is not sufficient'
   echo '>> ShellCheck warning-level scan with pinned CI image'
   # NUL delimiters preserve valid paths with spaces.

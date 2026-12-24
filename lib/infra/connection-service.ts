@@ -1,4 +1,6 @@
-import { googleConnectionMetadata, clearGoogleRuntime } from "./google-native-state";
+import { runtimeMetadata } from "./connection-runtime";
+import { clearGoogleRuntime } from "./google-native-state";
+import { dropStaleMcpRuntime } from "./mcp-oauth-state";
 import { isGoogleProvider, GOOGLE_APP_PROVIDER } from "./google-native-config";
 import { variableKey } from "./connection-variables";
 import { randomUUID } from "node:crypto";
@@ -7,7 +9,7 @@ import { connectionCatalog, connectionMethod, connectionSummary, nativeDefinitio
 import { readIntegrationState, mutateIntegrationState } from "./connection-storage";
 import { IntegrationError, identity, connectionLabel, selectConnection, resolveUser, folderBinding, metadataOnly, assertNotBusy, resolveSharedConnection, type ConnectionSelector, type IntegrationState, type IntegrationConnection, type ConnectionSource } from "./identity";
 import { projectKey } from "./convex-project-link";
-import { normalizeInfraValues, isInfraProviderId } from "./catalog";
+import { canonicalProviderId, normalizeInfraValues, isInfraProviderId } from "./catalog";
 const CONTEXT=new AsyncLocalStorage<{selector:ConnectionSelector; pinned:Map<string,Record<string,string>>}>();
 export function withIntegrationSelection<T>(selector:ConnectionSelector,fn:()=>T){return CONTEXT.run({selector,pinned:new Map()},fn);}
 export function currentIntegrationSelection():ConnectionSelector{return CONTEXT.getStore()?.selector??{};}
@@ -18,7 +20,7 @@ export async function directConnectionValues(provider:string,selector:Connection
   if(result.connection.source!=="direct")throw new IntegrationError("external_source_requires_own_executor",409);
   const copy={...resolveSharedConnection(state,result.user,result.connection).connection.values};if(context&&context.selector===selector)context.pinned.set(provider,copy);return copy;
 }
-export function summaryIn(state:IntegrationState,user:string,c:IntegrationConnection){return {...connectionSummary(user,c,state.users[user].defaults[c.provider]===c.id,resolveSharedConnection(state,user,c).connection.values),...googleConnectionMetadata(state,user,c)};}
+export function summaryIn(state:IntegrationState,user:string,c:IntegrationConnection){return {...connectionSummary(user,c,state.users[user].defaults[c.provider]===c.id,resolveSharedConnection(state,user,c).connection.values),...runtimeMetadata(state,user,c)};}
 export async function resolveIntegration(provider:string,selector:ConnectionSelector={}){
   const state=await readIntegrationState(),resolved=selectConnection(state,provider,selector),c=resolved.connection;
   return{...summaryIn(state,resolved.user,c),resolution:resolved.reason,execution:c.source==="direct"?{route:"native-direct"}:c.source==="composio"?{route:"composio",connectedAccountId:c.external?.connectedAccountId??null,toolkit:c.external?.toolkit??null}:{route:"provider-mcp",endpoint:nativeDefinition(provider)?.url??null,authorization:"provider-client-owned"}};
@@ -57,7 +59,7 @@ export async function saveConnectionValues(provider:string,selector:ConnectionSe
     if(Object.keys(values).some(k=>!allowed.has(k)))throw new IntegrationError("invalid_credential_fields");
     const normalized=normalizeInfraValues(provider,values),candidate={...c.values,...normalized};
     if(method.fields.some(f=>f.required&&!candidate[f.key]))throw new IntegrationError("required_fields_missing");
-    delete c.lastCheck; clearGoogleRuntime(c); c.values=candidate;c.revision++;c.updatedAt=Date.now();if(verified&&provider!==GOOGLE_APP_PROVIDER)c.verifiedAt=Date.now();else delete c.verifiedAt;
+    delete c.lastCheck; clearGoogleRuntime(c); c.values=candidate;dropStaleMcpRuntime(c);c.revision++;c.updatedAt=Date.now();if(verified&&provider!==GOOGLE_APP_PROVIDER)c.verifiedAt=Date.now();else delete c.verifiedAt;
     return summaryIn(state,r.user,c);
   });
 }
@@ -75,7 +77,8 @@ export type ProjectProviderRow = {
   kind: "cloud" | "self-hosted" | null; scope: string; state: ProjectProviderState;
   projects: string[]; projectCount: number; verifiedAt: number | null;
 };
-const deploymentKind=(provider:string):ProjectProviderRow["kind"]=>provider==="convex-cloud"?"cloud":provider==="convex"?"self-hosted":null;
+// One provider id holds both kinds; only the self-hosted methods ("direct" is its pre-collapse id) are self-hosted.
+const deploymentKind=(c:IntegrationConnection):ProjectProviderRow["kind"]=>canonicalProviderId(c.provider)!=="convex"?null:["admin","direct"].includes(c.authMethod)?"self-hosted":"cloud";
 const healthOf=(state:string):ProjectProviderState=>state==="verified"?"linked-healthy":state==="unavailable"?"deployment-unreachable":state==="invalid"?"credential-rejected":"unverified";
 const isProjectKey=(value:unknown):value is string=>{try{projectKey(value);return true;}catch{return false;}};
 export async function projectProviderQuery(input:{project?:string;selector?:ConnectionSelector}={}){
@@ -87,7 +90,7 @@ export async function projectProviderQuery(input:{project?:string;selector?:Conn
         // The store validator does not own this additive field, so re-validate here:
         // a hand-edited or foreign state file cannot smuggle an arbitrary string out.
         const summary=summaryIn(state,user,c),projects=[...new Set((c.projects??[]).filter(isProjectKey))].sort();
-        return{user,provider:c.provider,connection:c.id,label:summary.label,kind:deploymentKind(c.provider),scope:c.scope,state:healthOf(String(summary.state)),projects,projectCount:projects.length,verifiedAt:c.verifiedAt??null};
+        return{user,provider:c.provider,connection:c.id,label:summary.label,kind:deploymentKind(c),scope:c.scope,state:healthOf(String(summary.state)),projects,projectCount:projects.length,verifiedAt:c.verifiedAt??null};
       })
     )
   ).filter(row=>!project||row.projects.includes(project));

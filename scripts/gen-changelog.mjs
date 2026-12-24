@@ -1,25 +1,19 @@
 #!/usr/bin/env node
 // docs/CHANGELOG.md, DERIVED from git. Never hand-edited.
 //
-// CLAUDE.md's rule is "do not start a second log" — docs/CHANGELOG.md once existed
-// as a hand-maintained twin of PROGRESS.md and was merged back in for exactly that
-// reason. This does not reopen that: nothing is written here by hand, so there is
-// no second thing to keep in sync and no way for it to disagree with history.
-// PROGRESS.md stays the SSOT for WHY; this is a reverse-chronological WHAT, and it
-// is what Settings → Account → About renders as "What's new" so a change is visible in the
-// running app instead of only in a terminal.
+// CLAUDE.md's rule is "do not start a second log". This does not reopen that: nothing is written
+// here by hand, so there is no second thing to keep in sync. PROGRESS.md stays the SSOT for WHY;
+// this is a reverse-chronological WHAT, and it is what Settings -> Account -> About renders as
+// "What's new" so a change is visible in the running app instead of only in a terminal.
 //
 //   node scripts/gen-changelog.mjs           # write docs/CHANGELOG.md
-//   node scripts/gen-changelog.mjs --check   # exit 1 if stale (used by the gates)
+//   node scripts/gen-changelog.mjs --check   # exit 1 if a history commit has no entry
 //
-// Conventional-commit subjects are grouped by type; anything else lands under
-// "Other" rather than being dropped, because a silently-omitted commit is how a
-// changelog stops being trustworthy.
+// Conventional-commit subjects are grouped by type; anything else lands under "Other" rather than
+// being dropped, because a silently-omitted commit is how a changelog stops being trustworthy.
 //
-// NO COMMIT HASHES, deliberately. `ship` regenerates this AFTER committing and folds
-// it in with --amend — which rewrites the SHA. If the file named hashes it would
-// reference the pre-amend one, and the --check below would then disagree with itself
-// on the very next run. Content that depends only on (date, type, scope, subject) is
+// NO COMMIT HASHES, deliberately. `ship` regenerates this AFTER committing and folds it in with
+// --amend, which rewrites the SHA. Content that depends only on (date, type, scope, subject) is
 // stable across the amend, so the check is meaningful.
 import { execSync } from "node:child_process";
 import { readFileSync, writeFileSync } from "node:fs";
@@ -42,7 +36,9 @@ const TYPES = [
   ["ci", "CI"],
 ];
 const LABEL = new Map(TYPES);
-
+// A shallow clone hides older commits: writing there deletes their entries, a strict check passes wrongly.
+const partial = execSync(`git -C "${ROOT}" rev-parse --is-shallow-repository`, { encoding: "utf8" }).trim() === "true";
+if (partial && (!process.argv.includes("--check") || process.env.MSO_CHANGELOG_STRICT === "1")) throw new Error("partial git history, run: git fetch --unshallow");
 // `%x00` separators: a commit subject may contain anything, including the
 // characters a naive split would choke on.
 const RAW = execSync(
@@ -160,26 +156,30 @@ for (const day of days) {
 
 const text = out.join("\n").replace(/\n{3,}/g, "\n\n").trimEnd() + "\n";
 
-// The writer keeps a PR number when it is the subject's only occurrence, because it links the
-// line to its discussion. That makes the file depend on WHEN it was generated: a branch writes
-// the bare subject, then the squash that lands it appends " (#NNN)" and the same tree now
-// disagrees with itself. Making the writer drop every number would fix the gate by making the
-// file worse to read, so the comparison is what gets normalized instead: a difference that is
-// only a trailing meta group is not a stale changelog.
+// A squash appends " (#NNN)" to the subject, so normalize it away before comparing: two rows that
+// differ only by a meta group are the same change.
 const normalized = (markdown) =>
-  markdown
-    .split("\n")
-    .map((line) => (line.startsWith("- ") ? stripPrSuffix(line) : line))
-    .join("\n");
+  markdown.split("\n").map((line) => (line.startsWith("- ") ? stripPrSuffix(line) : line)).join("\n");
+
+// Bullet lines only, normalized. Used for the squash-tolerant comparison below.
+const bullets = (md) => normalized(md).split("\n").filter((l) => l.startsWith("- ")).map((l) => l.trim());
 
 if (process.argv.includes("--check")) {
   if (shouldDeferOnPrBranch()) {
     console.log("changelog: deferred on feature/PR branch (regenerated on main by ship; avoids cross-PR conflicts).");
     process.exit(0);
   }
-  const current = safeRead(OUT);
-  if (normalized(current) !== normalized(text)) {
-    console.error("docs/CHANGELOG.md is stale — run: node scripts/gen-changelog.mjs");
+  // Every history commit must have a line. Byte equality is too strict: a squash of a multi-commit
+  // PR writes one line per branch commit while history keeps one subject, so the file becomes a
+  // superset. That is honest (each line shipped) yet it turned main red right after #435
+  // (bcab95e6). The real defect from #423..#432 was a landed commit with NO line, so that still fails.
+  const present = new Set(bullets(safeRead(OUT)));
+  const missing = bullets(text).filter((l) => !present.has(l));
+  if (missing.length > 0) {
+    console.error("docs/CHANGELOG.md is stale — it is missing entries for commits in history:");
+    for (const line of missing.slice(0, 10)) console.error(`  ${line}`);
+    if (missing.length > 10) console.error(`  ...and ${missing.length - 10} more`);
+    console.error("commit changes first, then run: node scripts/gen-changelog.mjs && git add docs/CHANGELOG.md && git commit --amend --no-edit (or use `bun run ship`)");
     process.exit(1);
   }
   console.log("changelog: current.");
@@ -193,7 +193,16 @@ function shouldDeferOnPrBranch() {
   try {
     execSync(`git -C "${ROOT}" rev-parse --verify origin/main`, { stdio: "ignore" });
     execSync(`git -C "${ROOT}" diff --quiet origin/main -- docs/CHANGELOG.md`, { stdio: "ignore" });
-    if (process.env.GITHUB_EVENT_NAME === "pull_request") return true;
+    // Deliberately NOT deferred on a pull_request event. Deferring there was the reason `main`
+    // went red for ten consecutive commits (#423..#432): the branch passed, the GitHub UI
+    // squash-merge never runs `bun run ship`, so the regenerated file never landed and every
+    // following `main` commit failed `gen-changelog --check`. A PR must prove its changelog is
+    // current BEFORE it merges; the PR-suffix normalization above is what makes a branch-generated
+    // row survive the squash that adds " (#NNN)".
+    //
+    // A local run without GITHUB_EVENT_NAME still defers when the file is untouched relative to
+    // origin/main, so ordinary feature work is not blocked mid-development.
+    if (process.env.GITHUB_EVENT_NAME) return false;
     const branch = execSync(`git -C "${ROOT}" branch --show-current`, { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim();
     return Boolean(branch && branch !== "main" && branch !== "master");
   } catch {

@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { NextRequest } from "next/server";
+import { MsoRequest } from "@/lib/http/mso-fetch";
 import { clientIp } from "./route";
 
 // clientIp() is the rate-limit key. Behind multi-hop proxies (Cloudflare →
@@ -7,10 +7,10 @@ import { clientIp } from "./route";
 // it would collapse every external client into a single bucket. The function
 // honours OS_TRUSTED_PROXY_HOPS to pick the right hop.
 
-function reqWith(headers: Record<string, string>): NextRequest {
+function reqWith(headers: Record<string, string>): MsoRequest {
   return {
     headers: { get: (k: string) => headers[k.toLowerCase()] ?? null },
-  } as unknown as NextRequest;
+  } as unknown as MsoRequest;
 }
 
 beforeEach(() => {
@@ -93,15 +93,17 @@ describe("login admission budgets", () => {
     vi.doMock("@/lib/auth/device-store", async (orig) => ({
       ...(await orig<Record<string, unknown>>()),
       currentSessionPolicy: async (scope: string) => ({ scope, epoch: "epoch-0000000000000000", changedAt: 1 }),
+      getApprovedDevice: async () => null,
+      bindApprovedDeviceSecret: async () => false,
       isApproved: async () => false,
-      recordPending: async () => {},
+      recordPending: async () => false,
       touchApproved: async () => {},
     }));
     vi.doMock("@/lib/host/audit", () => ({ audit: () => {} }));
     return (await import("./route")).POST;
   }
 
-  const post = (ip: string, password: string) => new NextRequest("https://mso.example/api/auth/login", {
+  const post = (ip: string, password: string) => new MsoRequest("https://mso.example/api/auth/login", {
     method: "POST", headers: {"x-forwarded-for": ip, "content-type": "application/json"},
     body: JSON.stringify({password, deviceId: device, deviceLabel: "test"}),
   });

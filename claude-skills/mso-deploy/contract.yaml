@@ -11,7 +11,7 @@ context:
   actor: operator
 lifecycle:
   discover:
-    - project_get
+    - mso_project.get
   validate:
     - targeted-tests
     - build
@@ -19,6 +19,9 @@ lifecycle:
   verify:
     - health
     - runtime
+    - rust-active-image
+    - rust-native-health
+    - mcp-read
 state:
   source_of_truth: live
   refresh: before-write

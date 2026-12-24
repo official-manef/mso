@@ -1,12 +1,12 @@
-import { NextRequest, NextResponse } from "next/server";
+import { MsoRequest, MsoResponse } from "@/lib/http/mso-fetch";
 import { getSessionContext } from "@/lib/auth/require-session";
 import { liveSessionAuthorized } from "@/lib/auth/live-authorization";
 import { readSetupJson } from "@/lib/infra/setup-http";
 import { queryIntegrationAction, manageIntegrationAction, executeIntegrationAction } from "@/lib/infra/connection-dispatch";
 import { DemoCredentialError, revealSecret } from "@/lib/infra/demo-credentials";
 import { IntegrationError } from "@/lib/infra/identity";
+import { isProviderOperation } from "@/lib/infra/provider-operation-contract";
 import { audit } from "@/lib/host/audit-api";
-
 
 // Reveal is the only mode whose body carries a stored secret value, so it gets its
 // own stricter headers. Nothing else in this route may return one.
@@ -19,8 +19,9 @@ const headers = { "Cache-Control": "no-store, private", "Referrer-Policy": "no-r
 const revealHeaders = { "Cache-Control": "private, no-store", "Pragma": "no-cache", "Referrer-Policy": "no-referrer" };
 
 function failure(e: unknown) {
-  const error = e instanceof IntegrationError ? e : new IntegrationError("integration_operation_failed", 400);
-  return NextResponse.json({ error: error.code }, { status: error.status, headers });
+  const error = e instanceof IntegrationError || e instanceof DemoCredentialError ? e : new IntegrationError("integration_operation_failed", 400);
+  const guidance = error.code === "convex_deployment_not_accessible_with_this_token" ? { message: error.message } : {};
+  return MsoResponse.json({ error: error.code, ...guidance }, { status: error.status, headers });
 }
 
 function revealFailure(e: unknown) {
@@ -30,23 +31,24 @@ function revealFailure(e: unknown) {
       : e instanceof IntegrationError
         ? new DemoCredentialError(e.code, e.status)
         : new DemoCredentialError("reveal_failed", 400);
-  return NextResponse.json({ error: error.code }, { status: error.status, headers: revealHeaders });
+  return MsoResponse.json({ error: error.code }, { status: error.status, headers: revealHeaders });
 }
 
-export async function handleGetIntegrations(req: NextRequest): Promise<Response> {
+export async function handleGetIntegrations(req: MsoRequest): Promise<Response> {
   if ((await getSessionContext())?.role !== "owner")
-    return NextResponse.json({ error: "owner_required" }, { status: 403, headers });
+    return MsoResponse.json({ error: "owner_required" }, { status: 403, headers });
   try {
-    return NextResponse.json(await queryIntegrationAction(Object.fromEntries(req.nextUrl.searchParams)), { headers });
+    return MsoResponse.json(await queryIntegrationAction(Object.fromEntries(req.msoUrl.searchParams)), { headers });
   } catch (e) {
     return failure(e);
   }
 }
 
-export async function handlePostIntegrations(req: NextRequest): Promise<Response> {
+export async function handlePostIntegrations(req: MsoRequest): Promise<Response> {
   const ctx = await getSessionContext();
-  if (ctx?.role !== "owner") return NextResponse.json({ error: "owner_required" }, { status: 403, headers });
+  if (ctx?.role !== "owner") return MsoResponse.json({ error: "owner_required" }, { status: 403, headers });
   let mode = "";
+  let operation: string | undefined;
   try {
     const body = await readSetupJson(req);
     mode = String(body.mode);
@@ -56,22 +58,29 @@ export async function handlePostIntegrations(req: NextRequest): Promise<Response
         throw new DemoCredentialError("owner_required", 403);
       if (Object.keys(input).some((k) => !["provider", "user", "connection", "cwd", "demoId", "key"].includes(k)))
         throw new DemoCredentialError("invalid_reveal_fields");
-      return NextResponse.json(
+      return MsoResponse.json(
         await revealSecret(input, { session: ctx.session, role: ctx.role, deviceId: ctx.session.device_id }),
         { headers: revealHeaders },
       );
     }
     if (!["manage", "execute"].includes(mode)) throw new IntegrationError("invalid_action_mode");
+    if (mode === "execute" && isProviderOperation(input.operation)) operation = input.operation;
     const result = mode === "manage" ? await manageIntegrationAction(input) : await executeIntegrationAction(input);
     void audit({
       action: "infra.write",
       actor: ctx.session.device_id,
       target: String(input.user ?? "integrations"),
       ok: true,
-      detail: `integrations.${mode}`,
+      detail: operation ?? `integrations.${mode}`,
     });
-    return NextResponse.json(result, { headers });
+    return MsoResponse.json(result, { headers });
   } catch (e) {
+    if (operation) {
+      // Neither a rejected user selector nor provider text belongs in a failure record.
+      const code = (e instanceof IntegrationError || e instanceof DemoCredentialError) && /^[a-z0-9_]{1,90}$/.test(e.code) ? e.code : "operation_failed";
+      void audit({ action: "infra.write", actor: ctx.session.device_id, target: "integrations",
+        ok: false, detail: `${operation}.${code}` });
+    }
     return mode === "reveal" ? revealFailure(e) : failure(e);
   }
 }

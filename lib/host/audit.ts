@@ -6,6 +6,7 @@ import os from "os";
 import path from "path";
 
 import type { AuditAction } from "@/lib/contracts/audit";
+import { redactText } from "@/lib/security/redact-text";
 export type { AuditAction } from "@/lib/contracts/audit";
 
 export interface AuditEntry {
@@ -34,7 +35,8 @@ function auditPath(): string {
 
 function trunc(s: string | undefined, max = 512): string | undefined {
   if (s == null) return undefined;
-  return s.length > max ? s.slice(0, max) + "…" : s;
+  const clean = redactText(s);
+  return clean.length > max ? clean.slice(0, max) + "…" : clean;
 }
 
 // Keep caller-supplied metadata bounded and scalar-only.
@@ -44,8 +46,10 @@ function clampMeta(
   if (!meta) return undefined;
   const out: Record<string, string | number | boolean> = {};
   for (const [k, v] of Object.entries(meta)) {
-    if (typeof v === "string")
-      out[k] = v.length > 256 ? v.slice(0, 256) + "…" : v;
+    if (typeof v === "string") {
+      const clean = redactText(v);
+      out[k] = clean.length > 256 ? clean.slice(0, 256) + "…" : clean;
+    }
     else if (typeof v === "number" || typeof v === "boolean") out[k] = v;
     // any other type: silently drop
   }
@@ -118,7 +122,7 @@ function allowRateLimitAudit(action: AuditAction): boolean {
 async function readBoundedTail(file: string): Promise<string> {
   let handle;
   try {
-    handle = await fs.open(/* turbopackIgnore: true */ file, constants.O_RDONLY | constants.O_NOFOLLOW);
+    handle = await fs.open(file, constants.O_RDONLY | constants.O_NOFOLLOW);
     const stat = await handle.stat();
     if (!stat.isFile()) return "";
     const size = Math.min(stat.size, AUDIT_READ_TAIL_BYTES);
@@ -159,7 +163,7 @@ async function writeLine(line: string): Promise<void> {
   try {
     await fs.mkdir(path.dirname(file), { recursive: true, mode: 0o700 });
     handle = await fs.open(
-      /* turbopackIgnore: true */ file,
+      file,
       constants.O_RDWR | constants.O_APPEND | constants.O_CREAT | constants.O_NOFOLLOW,
       0o600,
     );
@@ -171,7 +175,7 @@ async function writeLine(line: string): Promise<void> {
       let rotatedHandle: Awaited<ReturnType<typeof fs.open>> | undefined;
       try {
         rotatedHandle = await fs.open(
-          /* turbopackIgnore: true */ rotated,
+          rotated,
           constants.O_WRONLY | constants.O_CREAT | constants.O_TRUNC | constants.O_NOFOLLOW,
           0o600,
         );

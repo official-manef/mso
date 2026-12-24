@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
-vi.mock("server-only", () => ({}));
+
+type ActualModule = typeof import("@/lib/host/fs-api");
 
 const mocks = vi.hoisted(() => ({
   readFileBytes: vi.fn(async () => Buffer.from([0x50,0x4b,0x05,0x06, ...new Array(18).fill(0)])),
@@ -16,7 +17,7 @@ const mocks = vi.hoisted(() => ({
   tempShareUrl: vi.fn((id: string, download = false) => `https://mso.example.test/api/v1/temp-share/${id}${download ? "?download=1" : ""}`),
 }));
 vi.mock("@/lib/host/fs-api", async (orig) => {
-  const real = await orig<typeof import("@/lib/host/fs-api")>();
+  const real = await orig<ActualModule>();
   return { ...real, readFileBytes: mocks.readFileBytes, mimeFor: mocks.mimeFor };
 });
 vi.mock("@/lib/host/temp-share-api", () => ({ createTempShare: mocks.createTempShare, tempShareUrl: mocks.tempShareUrl }));

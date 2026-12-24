@@ -1,8 +1,7 @@
-import { afterAll, describe, expect, it, vi } from "vitest";
+import { afterAll, describe, expect, it } from "vitest";
 import { promises as fs } from "fs";
 import os from "os";
 import path from "path";
-vi.mock("server-only", () => ({}));
 
 // Same fixture as tools-discovery.test.ts (see its header). This half covers
 // skills_read: exact ids, ambiguity refusal, and fail-closed symlink roots.
@@ -60,7 +59,6 @@ const tool = (name: string) => {
   return found;
 };
 const run = (name: string, args: Record<string, unknown> = {}) => tool(name).run(args, { scope: "read" as const });
-
 
 afterAll(async () => {
   if (previous === undefined) delete process.env.OS_FS_READ_ROOTS;

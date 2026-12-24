@@ -5,7 +5,6 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import type { WorkflowOrchestrationSnapshot } from "@/lib/contracts/orchestration";
 import type { CapabilityTool } from "@/lib/capabilities/tool";
 import type { Scope } from "@/lib/capabilities/scope";
-vi.mock("server-only", () => ({}));
 vi.mock("@/lib/host/audit-api", async original => {
   const actual = await original() as typeof import("@/lib/host/audit-api");
   return { ...actual, audit: vi.fn(async () => {}) };
@@ -102,7 +101,6 @@ it.each(["unprepared", "removed"] as const)("keeps configured reads and metadata
   expect(await call(write, { path: data(workspace), content: "changed", workflow_id: id }, "exec"))
     .toMatchObject({ kind: "error", message: expect.stringContaining(state === "unprepared" ? "no verified workspace" : "ENOENT") });
 });
-
 
 it.each(["unprepared", "removed"] as const)("keeps owned workflow status available when the workspace is %s", async state => {
   const id = state === "unprepared" ? await start() : workflowId;

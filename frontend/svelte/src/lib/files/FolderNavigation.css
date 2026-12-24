@@ -1,0 +1,18 @@
+.files-shell .folder-empty { display: grid; justify-items: center; padding: 1rem; }
+.files-shell.is-finder .files-sidebar .folder-jump {
+  background: var(--fill);
+  border-radius: 8px;
+  min-height: 34px;
+  margin-bottom: 4px;
+}
+.files-shell.is-finder .files-sidebar .place-item { min-height: 34px; }
+.files-shell.is-finder .files-sidebar .place-item.active {
+  background: var(--accent);
+  color: var(--accent-text);
+}
+.files-shell.is-finder .files-sidebar .place-item.active .place-glyph { color: inherit; }
+.files-shell.is-finder .finder-table-shell .entry-item:nth-child(even):not(.selected):not(:hover) {
+  background: color-mix(in srgb, var(--text) 4%, transparent);
+}
+.files-shell.is-finder .finder-table-shell .entry-row { min-height: 38px; }
+.files-shell.is-explorer .place-item.active { box-shadow: inset 3px 0 var(--accent); }

@@ -1,17 +1,10 @@
 // Owner-private registry & asset loader for modular features installed under
 // ~/.mso/features/<id>/. Enables independent feature updates without rebuilding
-// or restarting the core MSO Next.js runtime.
-import { createHash } from "node:crypto";
+// or restarting the core MSO Bun runtime.
 import {
-  closeSync,
-  constants,
   cpSync,
-  fstatSync,
   mkdirSync,
-  openSync,
   readdirSync,
-  readSync,
-  realpathSync,
   renameSync,
   rmSync,
   writeFileSync,
@@ -26,9 +19,16 @@ import {
   type ModularFeatureManifest,
   type ModularFeatureSnapshot,
 } from "@/lib/contracts/modular-feature";
+import {
+  assertContained,
+  hashPackageDistFiles,
+  MAX_ASSET_BYTES,
+  MAX_MANIFEST_BYTES,
+  readRegularFileNoFollow,
+  sha256Integrity,
+} from "./package-fs";
+import { ModularFeatureError } from "./modular-error";
 
-const MAX_MANIFEST_BYTES = 64 * 1024;
-const MAX_ASSET_BYTES = 5 * 1024 * 1024;
 const MIME_TYPES: Record<string, string> = {
   ".html": "text/html; charset=utf-8",
   ".js": "text/javascript; charset=utf-8",
@@ -44,70 +44,16 @@ const MIME_TYPES: Record<string, string> = {
   ".txt": "text/plain; charset=utf-8",
 };
 
-export class ModularFeatureError extends Error {
-  readonly status: number;
-  constructor(message: string, status = 400) {
-    super(message);
-    this.name = "ModularFeatureError";
-    this.status = status;
-  }
-}
+export { ModularFeatureError } from "./modular-error";
 
 export function resolveFeaturesRoot(override?: string): string {
   const configured = override ?? process.env.MSO_FEATURES_DIR;
-  if (configured && configured.trim()) return path.resolve(/* turbopackIgnore: true */ configured.trim());
-  return path.join(/* turbopackIgnore: true */ os.homedir(), ".mso", "features");
-}
-
-function sha256Integrity(bytes: Buffer): string {
-  return `sha256-${createHash("sha256").update(bytes).digest("hex")}`;
-}
-
-function assertContained(baseDir: string, targetPath: string): string {
-  const baseReal = realpathSync(/* turbopackIgnore: true */ baseDir);
-  const targetReal = realpathSync(/* turbopackIgnore: true */ targetPath);
-  const rel = path.relative(baseReal, targetReal);
-  if (rel.startsWith("..") || path.isAbsolute(rel)) {
-    throw new ModularFeatureError("asset_path_outside_package", 403);
-  }
-  return targetReal;
-}
-
-/**
- * Race-free file read: opens once with O_NOFOLLOW, validates type/size on the
- * open file descriptor via fstatSync, and reads directly from that descriptor.
- */
-function readRegularFileNoFollow(filePath: string, maxBytes: number): Buffer {
-  const flags = constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0);
-  let fd: number;
-  try {
-    fd = openSync(/* turbopackIgnore: true */ filePath, flags);
-  } catch (err) {
-    const code = (err as NodeJS.ErrnoException)?.code;
-    if (code === "ENOENT" || code === "ENOTDIR") throw new ModularFeatureError("asset_not_found", 404);
-    if (code === "ELOOP") throw new ModularFeatureError("asset_path_outside_package", 403);
-    throw new ModularFeatureError("asset_unreadable", 400);
-  }
-  try {
-    const stat = fstatSync(fd);
-    if (!stat.isFile() || stat.size > maxBytes) {
-      throw new ModularFeatureError("asset_unreadable", 413);
-    }
-    const buf = Buffer.allocUnsafe(stat.size);
-    let offset = 0;
-    while (offset < stat.size) {
-      const n = readSync(fd, buf, offset, stat.size - offset, offset);
-      if (n <= 0) break;
-      offset += n;
-    }
-    return offset === stat.size ? buf : buf.subarray(0, offset);
-  } finally {
-    closeSync(fd);
-  }
+  if (configured && configured.trim()) return path.resolve(configured.trim());
+  return path.join(os.homedir(), ".mso", "features");
 }
 
 function readManifestForDir(featureDir: string, expectedId: string): ModularFeatureManifest | null {
-  const manifestPath = path.join(/* turbopackIgnore: true */ featureDir, "manifest.json");
+  const manifestPath = path.join(featureDir, "manifest.json");
   let bytes: Buffer;
   try {
     bytes = readRegularFileNoFollow(manifestPath, MAX_MANIFEST_BYTES);
@@ -117,8 +63,8 @@ function readManifestForDir(featureDir: string, expectedId: string): ModularFeat
   const parsed = JSON.parse(bytes.toString("utf8")) as unknown;
   const manifest = validateModularManifest(parsed);
   if (manifest.id !== expectedId) return null;
-  const distDir = path.join(/* turbopackIgnore: true */ featureDir, "dist");
-  const entryPath = path.join(/* turbopackIgnore: true */ distDir, manifest.entry);
+  const distDir = path.join(featureDir, "dist");
+  const entryPath = path.join(distDir, manifest.entry);
   try {
     assertContained(distDir, entryPath);
   } catch {
@@ -131,7 +77,7 @@ export function listModularFeatures(role: DeviceRole, rootOverride?: string): Mo
   const root = resolveFeaturesRoot(rootOverride);
   let entries;
   try {
-    entries = readdirSync(/* turbopackIgnore: true */ root, { withFileTypes: true });
+    entries = readdirSync(root, { withFileTypes: true });
   } catch {
     return { schemaVersion: 1, features: [] };
   }
@@ -139,7 +85,7 @@ export function listModularFeatures(role: DeviceRole, rootOverride?: string): Mo
   for (const entry of entries) {
     if (!entry.isDirectory() || !isValidFeatureId(entry.name)) continue;
     try {
-      const manifest = readManifestForDir(path.join(/* turbopackIgnore: true */ root, entry.name), entry.name);
+      const manifest = readManifestForDir(path.join(root, entry.name), entry.name);
       if (!manifest || !roleAtLeast(role, manifest.minRole)) continue;
       features.push({
         id: manifest.id,
@@ -150,6 +96,7 @@ export function listModularFeatures(role: DeviceRole, rootOverride?: string): Mo
         minRole: manifest.minRole,
         entry: manifest.entry,
         defaultSize: manifest.defaultSize,
+        integrity: manifest.integrity,
         updatedAt: manifest.updatedAt,
       });
     } catch {
@@ -169,17 +116,31 @@ export function readModularFeatureAsset(
   if (!isValidFeatureId(id)) throw new ModularFeatureError("invalid_feature_id", 400);
   if (!isValidRelativeEntry(relPath)) throw new ModularFeatureError("invalid_asset_path", 400);
   const root = resolveFeaturesRoot(rootOverride);
-  const featureDir = path.join(/* turbopackIgnore: true */ root, id);
+  const featureDir = path.join(root, id);
   const manifest = readManifestForDir(featureDir, id);
   if (!manifest) throw new ModularFeatureError("feature_not_found", 404);
   if (!roleAtLeast(role, manifest.minRole)) throw new ModularFeatureError("role_forbidden", 403);
 
-  const distDir = path.join(/* turbopackIgnore: true */ featureDir, "dist");
-  const candidate = path.join(/* turbopackIgnore: true */ distDir, relPath);
+  const distDir = path.join(featureDir, "dist");
+  const candidate = path.join(distDir, relPath);
   const bytes = readRegularFileNoFollow(candidate, MAX_ASSET_BYTES);
   const realAsset = assertContained(distDir, candidate);
-  if (relPath === manifest.entry && sha256Integrity(bytes) !== manifest.integrity) {
-    throw new ModularFeatureError("entry_integrity_mismatch", 500);
+  const actualDigest = sha256Integrity(bytes);
+  if (relPath === manifest.entry) {
+    const expectedEntry = manifest.files ? manifest.files[relPath] : manifest.integrity;
+    if (!expectedEntry || expectedEntry !== manifest.integrity || actualDigest !== expectedEntry) {
+      throw new ModularFeatureError("entry_integrity_mismatch", 500);
+    }
+  } else {
+    if (!manifest.files) {
+      throw new ModularFeatureError("asset_integrity_unverified", 500);
+    }
+    if (!Object.prototype.hasOwnProperty.call(manifest.files, relPath)) {
+      throw new ModularFeatureError("asset_not_in_manifest", 403);
+    }
+    if (actualDigest !== manifest.files[relPath]) {
+      throw new ModularFeatureError("asset_integrity_mismatch", 500);
+    }
   }
   const ext = path.extname(realAsset).toLowerCase();
   return {
@@ -193,46 +154,47 @@ export function installModularFeaturePackage(
   sourceDir: string,
   rootOverride?: string,
 ): ModularFeatureManifest {
-  const srcManifestPath = path.join(/* turbopackIgnore: true */ sourceDir, "manifest.json");
-  const srcDist = path.join(/* turbopackIgnore: true */ sourceDir, "dist");
+  const srcManifestPath = path.join(sourceDir, "manifest.json");
+  const srcDist = path.join(sourceDir, "dist");
   const raw = JSON.parse(readRegularFileNoFollow(srcManifestPath, MAX_MANIFEST_BYTES).toString("utf8")) as Record<string, unknown>;
   const entry = typeof raw.entry === "string" ? raw.entry : "index.html";
   if (!isValidRelativeEntry(entry)) throw new ModularFeatureError("invalid entry path", 400);
-  const entryPath = path.join(/* turbopackIgnore: true */ srcDist, entry);
-  const entryBytes = readRegularFileNoFollow(entryPath, MAX_ASSET_BYTES);
-  assertContained(srcDist, entryPath);
+  const files = hashPackageDistFiles(srcDist);
+  const entryDigest = files[entry];
+  if (!entryDigest) throw new ModularFeatureError("asset_not_found", 404);
 
   const manifest = validateModularManifest({
     ...raw,
     schemaVersion: 1,
     entry,
-    integrity: sha256Integrity(entryBytes),
+    integrity: entryDigest,
+    files,
     updatedAt: new Date().toISOString(),
   });
 
   const root = resolveFeaturesRoot(rootOverride);
-  mkdirSync(/* turbopackIgnore: true */ root, { recursive: true, mode: 0o700 });
-  const target = path.join(/* turbopackIgnore: true */ root, manifest.id);
-  const staging = path.join(/* turbopackIgnore: true */ root, `.staging-${manifest.id}-${Date.now()}`);
-  const backup = path.join(/* turbopackIgnore: true */ root, `.previous-${manifest.id}-${Date.now()}`);
-  rmSync(/* turbopackIgnore: true */ staging, { recursive: true, force: true });
-  mkdirSync(/* turbopackIgnore: true */ staging, { recursive: true, mode: 0o700 });
-  cpSync(/* turbopackIgnore: true */ srcDist, path.join(/* turbopackIgnore: true */ staging, "dist"), { recursive: true, dereference: false });
-  writeFileSync(/* turbopackIgnore: true */ path.join(/* turbopackIgnore: true */ staging, "manifest.json"), `${JSON.stringify(manifest, null, 2)}\n`, { mode: 0o600 });
+  mkdirSync(root, { recursive: true, mode: 0o700 });
+  const target = path.join(root, manifest.id);
+  const staging = path.join(root, `.staging-${manifest.id}-${Date.now()}`);
+  const backup = path.join(root, `.previous-${manifest.id}-${Date.now()}`);
+  rmSync(staging, { recursive: true, force: true });
+  mkdirSync(staging, { recursive: true, mode: 0o700 });
+  cpSync(srcDist, path.join(staging, "dist"), { recursive: true, dereference: false });
+  writeFileSync(path.join(staging, "manifest.json"), `${JSON.stringify(manifest, null, 2)}\n`, { mode: 0o600 });
 
   let hadBackup = false;
   try {
-    renameSync(/* turbopackIgnore: true */ target, backup);
+    renameSync(target, backup);
     hadBackup = true;
   } catch (err) {
     if ((err as NodeJS.ErrnoException)?.code !== "ENOENT") throw err;
   }
   try {
-    renameSync(/* turbopackIgnore: true */ staging, target);
-    if (hadBackup) rmSync(/* turbopackIgnore: true */ backup, { recursive: true, force: true });
+    renameSync(staging, target);
+    if (hadBackup) rmSync(backup, { recursive: true, force: true });
   } catch (err) {
-    if (hadBackup) renameSync(/* turbopackIgnore: true */ backup, target);
-    rmSync(/* turbopackIgnore: true */ staging, { recursive: true, force: true });
+    if (hadBackup) renameSync(backup, target);
+    rmSync(staging, { recursive: true, force: true });
     throw err;
   }
   return manifest;

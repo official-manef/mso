@@ -3,7 +3,6 @@ import { promises as fs } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 
-vi.mock("server-only", () => ({}));
 const callNamedMcpConnectionTool = vi.fn(async (_selection, name, args) => ({ name, args, ok: true }));
 const listNamedMcpConnectionTools = vi.fn(async () => [{ name: "jev_decide", inputSchema: { type: "object", properties: {} } }]);
 vi.mock("./mcp-connection", () => ({ callNamedMcpConnectionTool, listNamedMcpConnectionTools }));
@@ -55,6 +54,7 @@ it("keeps generic MCP connection execution behind confirmation and metadata-only
     { user: "owner", connection: "jev" },
     "jev_decide",
     { state: { task: "compact" }, questions: {} },
+    "mcp",
   );
 });
 
@@ -62,5 +62,5 @@ it("lists tools only through the exact selected MCP connection", async () => {
   await expect(executeIntegrationAction({
     user: "owner", provider: "mcp", connection: "jev", operation: "mcp.tools.list", confirm: true, arguments: {},
   })).resolves.toMatchObject({ result: [{ name: "jev_decide" }] });
-  expect(listNamedMcpConnectionTools).toHaveBeenCalledWith({ user: "owner", connection: "jev" });
+  expect(listNamedMcpConnectionTools).toHaveBeenCalledWith({ user: "owner", connection: "jev" }, "mcp");
 });

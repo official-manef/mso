@@ -7,7 +7,8 @@ cannot quietly become today's architecture documentation.
 
 1. Current code and live descriptors (`/api/health`, `GET /mcp`).
 2. Generated contracts (`CLI.md`, `CHANGELOG.md`).
-3. Current reference docs below.
+3. Current reference docs below. [`../PRD.md`](../PRD.md) states product direction and cites
+   those docs; when it disagrees with a gated reference doc or the code, the doc or code wins.
 4. `PROGRESS.md` for why/when a change shipped.
 5. Historical plans/audits for their dated context only.
 
@@ -19,6 +20,7 @@ evidence and review freshness. The repository quality gate runs both automatical
 
 | Document | Contract |
 |---|---|
+| [`../PRD.md`](../PRD.md) | Product direction: personas, measurable objectives, definition of done, non-goals and honest status |
 | [`../README.md`](../README.md) | Product overview and quickstart |
 | [`QUICKSTART.md`](./QUICKSTART.md) | Canonical first-10-minutes tutorial: install → doctor → provider → project → safe first agent action → evidence |
 | [`LAUNCH-READINESS.md`](./LAUNCH-READINESS.md) | 20 measurable product/launch gates, P0/P1 policy and truthful launch-label contract |
@@ -27,7 +29,12 @@ evidence and review freshness. The repository quality gate runs both automatical
 | [`AGENT-SECURITY.md`](./AGENT-SECURITY.md) | Agent-specific threat model, tool risk classes, abuse cases and memory-admission security contract |
 | [`DISASTER-RECOVERY.md`](./DISASTER-RECOVERY.md) | 3-2-1 target, RPO/RTO objectives, backup classes and restore-drill acceptance |
 | [`RELIABILITY.md`](./RELIABILITY.md) | Initial SLIs/SLO targets, error-budget policy, disk thresholds and release reliability contract |
+| [`CUTOVER-RUNBOOK.md`](./CUTOVER-RUNBOOK.md) | Shipped Svelte 5 + Rust shell preflight, automated cutover/verification drill, Stage R4 native flags, real-device PWA checklist, and private checkpoint rollback notes |
 | [`ARCHITECTURE.md`](./ARCHITECTURE.md) | Current runtime, shell, role, host, Agent/Local Agent/subagent, MCP and deployment architecture |
+| [`MIGRATION-STATUS.md`](./MIGRATION-STATUS.md) | Single count of Svelte, Node, and Rust cutover. README and the shell plan link here |
+| [`RUST-PORT.md`](./RUST-PORT.md) | Target from 2026-12-21: Svelte 5 UI plus a Rust server, crate policy, the eight port steps and how one route group moves from Bun to Rust |
+| [`DOKPLOY-IDEMPOTENCY.md`](./DOKPLOY-IDEMPOTENCY.md) | Why the Bun Dokploy client can deploy or create twice, and the retry rules of the Rust client in `mso-infra` |
+| [`COMPRESSED-CODE.md`](./COMPRESSED-CODE.md) | The production files packed onto lines over 400 characters, where they came from and which Rust or Svelte step replaces each group |
 | [`GATEWAY.md`](./GATEWAY.md) | Provider-neutral gateway state, health, ownership, supervisor and deployment contract |
 | [`COGNITIVE-RUNTIME.md`](./COGNITIVE-RUNTIME.md) | Provider-neutral MCP/session/context/tool-routing runtime and benchmark contract |
 | [`AGENT-BOOTSTRAP.md`](./AGENT-BOOTSTRAP.md) | Canonical first-call sequence and capability-parity matrix across CLI, MCP, and Alfa |
@@ -63,7 +70,7 @@ evidence and review freshness. The repository quality gate runs both automatical
 | [`N8N-PARITY.md`](./N8N-PARITY.md) | Core n8n capability map across native Workflows, Organization, Integrations and the dedicated external n8n workspace |
 | [`TUI-PARITY-PLAN.md`](./TUI-PARITY-PLAN.md) | MSO Agent TUI parity program: per-item status, the server seam each item uses, and the items deliberately refused |
 | [`TUI-RENDERER-PLAN.md`](./TUI-RENDERER-PLAN.md) | What the TUI is today, why a retained renderer is the only path to panels and tabs, and the M0 to M8 order that keeps every gate green |
-| [`TUI-HANDOVER.md`](./TUI-HANDOVER.md) | Where the TUI panel track stands, the state of the one in-progress branch, and what must be true before the alternate screen becomes the default |
+| [`WORKSPACE-GUIDE.md`](./WORKSPACE-GUIDE.md) | Extended workspace reference: TUI key map, panels, tabs, navigation and the shell-level shortcuts the code implements |
 | [`REA-OPENCODE-TUI.md`](./REA-OPENCODE-TUI.md) | Reverse-engineered opencode TUI study: OpenTUI engine evidence, settings/command registries, sidebar slots, tabs status, and fit for MSO |
 | [`TUI-PANEL-CONTRACT.md`](./TUI-PANEL-CONTRACT.md) | The invariants a TUI change must not break, each with the failure that proved it: byte-identical defaults, no setting without a consumer, and why updatedAt is not an activity signal |
 | [`AGENT-ACTIVITY-SIGNAL.md`](./AGENT-ACTIVITY-SIGNAL.md) | Why a live session activity signal cannot be derived today, the evidence per code path, and the smallest server change that would enable it |
@@ -78,7 +85,10 @@ evidence and review freshness. The repository quality gate runs both automatical
 | [`CHATGPT-PLUGIN.md`](./CHATGPT-PLUGIN.md) | ChatGPT custom MCP app setup, diagrams, scopes and file bridge |
 | [`PLUGIN-REFERENCE-MATRIX.md`](./PLUGIN-REFERENCE-MATRIX.md) | Living cross-plugin architecture matrix, audit decisions and candidate generic primitives |
 | [`CONNECTED-APPS.md`](./CONNECTED-APPS.md) | Server-persisted external app connections, dynamic shell windows and lifecycle boundaries |
-| [`MANAGED-APPS.md`](./MANAGED-APPS.md) | Hermes/OpenClaw/9Router lifecycle, jobs, backup/restore and dashboard access boundary |
+| [`MANAGED-APPS.md`](./MANAGED-APPS.md) | Hermes/OpenClaw/9Router/Orca/T3/n8n lifecycle, jobs, backup/restore and dashboard access boundary |
+| [`ARTCRAFT.md`](./ARTCRAFT.md) | Local 20-CLI ArtCraft Complete installer, VEA pure-code router, single-job cgroup v2 RAM guard, and Universal Preview contract |
+| [`JELLYKIT-EMBED.md`](./JELLYKIT-EMBED.md) | Per-category Jellykit tool directory architecture, curated snapshot policy, X-Frame-Options limits, and future official embed switchover |
+| [`APPDECK.md`](./APPDECK.md) | AppDeck unified transactional lifecycle engine (preflight, auto-quiesce, backup, pinned updates, auto-recovery) for all external OSS apps |
 | [`MANAGED-DOMAINS.md`](./MANAGED-DOMAINS.md) | Automatic app DNS/tunnel routes, named Integrations, HTTPS verification and durable setup recovery |
 | [`HERMES-INTEGRATION.md`](./HERMES-INTEGRATION.md) | Hermes-specific integration behaviour |
 | [`OPENCLAW-INTEGRATION.md`](./OPENCLAW-INTEGRATION.md) | OpenClaw-specific integration behaviour |
@@ -118,7 +128,6 @@ evidence and review freshness. The repository quality gate runs both automatical
 | [`COMPARISON.md`](./COMPARISON.md) | `docs/comparison-data.json` via `scripts/gen-comparison.mjs`; never hand-edit |
 | [`PROGRESS.md`](./PROGRESS.md) | Historical shipping rationale archive; newest first |
 | [`progress/README.md`](./progress/README.md) | Conflict-free per-PR progress notes (`docs/progress/YYYY-MM-DD-<slug>.md`) |
-| [`TESTING-HANDOFF.md`](./TESTING-HANDOFF.md) | Factual manual/automated test handoff; observed issues and resolved/remaining verification, never architecture authority |
 
 ## Historical point-in-time documents
 
@@ -128,18 +137,22 @@ source comments. They are **not current implementation contracts**.
 | Document | Status |
 |---|---|
 | [`EXTERNAL-FEATURE-AUDIT-2026-09-27.md`](./EXTERNAL-FEATURE-AUDIT-2026-09-27.md) | Registry/manifest/embed source audit at 330d0cb4; migration phases remain pending |
-| [`9ROUTER-MSO-APPHOST-RFC.md`](./9ROUTER-MSO-APPHOST-RFC.md) | Historical app-host proposal; current setup/authentication contract is in MANAGED-DOMAINS and MANAGED-APPS |
 | [`AUDIT-2026-08-24.md`](./AUDIT-2026-08-24.md) | Fable/Ultracode + dynamic security audit at its named commit; includes reproduced findings and release remediation |
 | [`AUDIT-2026-06-11.md`](./AUDIT-2026-06-11.md) | Archived audit at its named date; later fixes changed many findings |
-| [`R10-GLASS-AUDIT.md`](./R10-GLASS-AUDIT.md) | Point-in-time antislop R-10 glass dose audit; current rule compliance lives in the code |
 | [`SHELL-FIDELITY-PLAN.md`](./SHELL-FIDELITY-PLAN.md) | Historical design backlog/baseline; current shell design lives in code + architecture |
 | [`DRAWER-MENU-BYOK-PLAN.md`](./DRAWER-MENU-BYOK-PLAN.md) | Historical implementation plan; phases A–C and OpenAI Codex D1 shipped; remaining ideas are not promises |
-| [`OS-SETTINGS-ICON-UPDATE-DEVICE-PLAN.md`](./OS-SETTINGS-ICON-UPDATE-DEVICE-PLAN.md) | **Open plan, not implemented**: auto-update opt-in, stable channel, Devices/Server merge, account icon picker, upload→WebP/ICO pipeline |
-| [`HANDOVER.md`](./HANDOVER.md) | **Start here for a new session**: current repo state, what shipped, what was cancelled and why, the numbers that decide things, and the traps that cost time |
-| [`MSO-MIGRATION.md`](./MSO-MIGRATION.md) | Phased Next→Svelte/Bun/Rust plan with its phase table: 0/1/2 shipped, 3/4 cancelled by measurement, 6 no-go, 5 not started. Authoritative over BENCH-AFTER.md |
-| [`BENCH-BEFORE.md`](./BENCH-BEFORE.md) | **Measured baseline, 2026-10-29**: bundle, LCP/TBT, hydration chain, per-app open cost and code surface, captured on an idle host as the "before" side of the Phase 4/5 comparison |
-| [`BENCH-AFTER.md`](./BENCH-AFTER.md) | **Measured comparison, 2026-10-30**: the same eight measures two days later, side by side, including the deltas that are zero and the ones inside the noise band |
-| [`MIGRATION-GATE-PLAN.md`](./MIGRATION-GATE-PLAN.md) | Executed migration-gate work: which §3 items landed with measurements, which were blocked and why, and the `lib/` framework-import debt |
+
+## Archived documents
+
+[`archive/`](./archive/) holds closed plans and superseded evidence. Nothing there is a
+current implementation contract, and nothing new should be added to it.
+
+| Document | Status |
+|---|---|
+| [`archive/MSO-MIGRATION.md`](./archive/MSO-MIGRATION.md) | Closed phased Next→Svelte/Bun/Rust plan: 3/4 cancelled by measurement, 6 no-go, 5 not started. Its measurements are still cited by `scripts/perf-budget.json` and [`RUST-SHELL-PLAN.md`](./RUST-SHELL-PLAN.md) |
+| [`archive/BENCH-BEFORE.md`](./archive/BENCH-BEFORE.md) | Measured baseline, 2026-10-29: bundle, LCP/TBT and hydration chain "before" numbers |
+| [`archive/9ROUTER-MSO-APPHOST-RFC.md`](./archive/9ROUTER-MSO-APPHOST-RFC.md) | Superseded app-host proposal; current contract is in MANAGED-DOMAINS and MANAGED-APPS |
+| [`archive/OS-SETTINGS-ICON-UPDATE-DEVICE-PLAN.md`](./archive/OS-SETTINGS-ICON-UPDATE-DEVICE-PLAN.md) | Closed plan for auto-update opt-in, stable channel, Devices/Server merge and account icon picker; not implemented |
 
 ## Marketing/demo collateral
 
@@ -153,7 +166,7 @@ the current-reference doc.
 
 ## Reset and removal
 
-[Maintenance, factory reset and clean uninstall](./MAINTENANCE.md) · [Extended workspace reference](./reference/WORKSPACE-GUIDE.md)
+[Maintenance, factory reset and clean uninstall](./MAINTENANCE.md) · [Extended workspace reference](./WORKSPACE-GUIDE.md)
 
 - [Session screenshots and temporary artifacts](./SESSION-ARTIFACTS.md) — private per-session paths, MCP/CLI reads, quotas and safe retention.
 
@@ -167,5 +180,11 @@ the current-reference doc.
   execution plan, preview boundary, 33-slice parity ledger and measured cutover requirements.
 - [RUST-SHELL-PLAN.md](./RUST-SHELL-PLAN.md) records the hybrid Svelte + Rust shell roadmap
   (Stages R0-R4, Tauri v2 desktop client plan, Stage R0 static host evidence and OS boundaries).
+- [CUTOVER-RUNBOOK.md](./CUTOVER-RUNBOOK.md) records the opt-in hybrid preflight checks, automated
+  cutover/rollback drill, Stage R4 native flags, real-device iOS PWA checklist and zero-data-loss
+  rollback procedure.
+- [HOST-CREDENTIAL-BOUNDARY.md](./HOST-CREDENTIAL-BOUNDARY.md) records the host credential
+  inventory and the Rust crates (written, not yet wired in) that keep exec/PTY children away from MSO
+  secrets in the Rust port: policy crate, `mso-sandbox`, use-without-read grants, `mso-vault`.
 
-Production remains Next/React until the cutover gate is met.
+Next.js and React have been removed from `main` (archived in private `mso-nextjs-checkpoint`); Svelte 5 + Rust Shell + zero-Next Web Fetch API is now the sole repository architecture.

@@ -21,10 +21,17 @@ export type AuditAction =
   /** The cockpit replacing its own code (Settings → Update MSO, or `mso update run`). */
   | "sys.update"
   | "managed-app.action"
+  | "artcraft.install"
+  | "artcraft.execute"
+  | "artcraft.cancel"
+  | "artcraft.preview"
   | "infra.write"
   | "camoufox.power"
   /** Bot desktop container lifecycle seen or changed from MSO (never a bot command). */
   | "desktop.lifecycle"
+  /** One owner-approved outbound request, and changes to which requests are approved. */
+  | "workflow.http_action"
+  | "workflow.http_action.binding"
   | "workflow.start"
   | "workflow.cancel"
   | "workflow.finish"
@@ -33,6 +40,8 @@ export type AuditAction =
   | "agent.message"
   | "agent.subagent"
   | "agent.memory"
+  /** An agent-owned browser: owner grants and stops, and each page action. */
+  | "agent.browser"
   | "tool.forge.propose"
   | "tool.forge.evaluate"
   | "tool.forge.promote"
@@ -46,6 +55,7 @@ export type AuditAction =
    *  signal that matters: a `read` connector repeatedly reaching for `exec_run`
    *  is what a prompt-injected model looks like from the outside. */
   | "mcp.denied"
+  | "mcp.session"
   | "auth.login"
   | "auth.pending"
   | "auth.denied"

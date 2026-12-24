@@ -1,7 +1,6 @@
 import { publicOrigin } from "@/lib/mcp/origin";
 import { mcpEnabled } from "@/lib/mcp/scope";
 
-
 // RFC 9728 — tells an MCP client which authorization server protects /mcp.
 // This MUST be served from the same origin as the MCP URL: a client's first
 // discovery probe goes to the resource host, and mirroring it anywhere else is
@@ -15,6 +14,7 @@ const PUBLIC_CORS = {
 };
 
 export async function handleOptionsProtectedResource(): Promise<Response> {
+  if (!mcpEnabled()) return new Response("Not Found", { status: 404 });
   return new Response(null, { status: 204, headers: PUBLIC_CORS });
 }
 

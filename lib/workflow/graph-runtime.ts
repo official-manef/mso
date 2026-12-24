@@ -9,13 +9,16 @@ import { boundedResultText } from "@/lib/capabilities/result-budget";
 import { resolveProjectHint } from "@/lib/host/projects-api";
 import type { WorkflowGraph, WorkflowGraphNode, WorkflowGraphRun, WorkflowGraphRunNode } from "@/lib/contracts/workflow-graph";
 import { graphObject } from "./graph-schema";
-import { bindLoopItem, bindWorkflowValue } from "./graph-bindings";
+import { bindLoopItem, bindWorkflowValue, workflowPath } from "./graph-bindings";
 import { executeFlowNode, workflowItems, type FlowNodeResult } from "./graph-flow-nodes";
 import { workflowVariableValues } from "./variables";
-import { organizationTargetDigest, resolveOrganizationSeat } from "@/lib/agent/organization-runtime";
 import { workflowCacheDelete, workflowCacheGet, workflowCacheSet } from "./cache-store";
 import { deleteWorkflowDataTableRow, getWorkflowDataTable, listWorkflowDataTables, upsertWorkflowDataTableRow } from "./data-table-store";
 import { repeatWorkflow, runWorkflowGraphChild } from "./graph-repeat";
+import { executeAgentNode } from "./graph-agent-node";
+import { runHttpAction } from "./http-action-run";
+import { saveWorkflowReport } from "./graph-artifact";
+import { assertRunActive } from "./graph-cancel";
 
 type Resolver = (name: string) => CapabilityTool | undefined;
 type NodeExecutionResult = FlowNodeResult;
@@ -45,10 +48,11 @@ async function resolvedProject(hint: unknown): Promise<{ id: string; name: strin
   const project = await resolveProjectHint(hint); if (!project || project.matchedBy === "fuzzy") throw new Error("project node requires an exact resolvable project");
   return { id: project.id, name: project.name, path: project.path, matchedBy: project.matchedBy };
 }
-async function loopTool(config: Record<string, unknown>, runtime: unknown, context: CapabilityRunContext, resolve: Resolver) {
+async function loopTool(runId: string, config: Record<string, unknown>, runtime: unknown, context: CapabilityRunContext, resolve: Resolver) {
   const tool = typeof config.tool === "string" ? config.tool : ""; if (!tool || BLOCKED_TOOL_NODES.has(tool)) throw new Error("loop node requires a bounded tool");
   const all = workflowItems(config, runtime), concurrency = Math.max(1, Math.min(4, Math.trunc(Number(config.concurrency) || 1))), results: unknown[] = [];
   for (let start = 0; start < all.length; start += concurrency) {
+    assertRunActive(runId);
     const batch = all.slice(start, start + concurrency);
     results.push(...await Promise.all(batch.map(async (item, offset) => {
       const args = bindLoopItem(graphObject(config.arguments) ? config.arguments : {}, item, start + offset) as Record<string, unknown>;
@@ -63,7 +67,7 @@ async function executeNode(node: WorkflowGraphNode, run: WorkflowGraphRun, graph
   const principal = context.principal ?? context.actor; if (!principal) throw new Error("workflow node requires principal");
   const config = bindWorkflowValue(node.config, runtime, await workflowVariableValues(principal)) as Record<string, unknown>;
   context = await workflowExecutionContext(context);
-  if (node.type === "channel_send") requireWorkflowScope(context, "exec");
+  if (node.type === "channel_send" || node.type === "http_action") requireWorkflowScope(context, "exec");
   if (node.type === "data_table" && ["insert", "update", "delete"].includes(String(config.mode))) requireWorkflowScope(context, "write");
   if (node.type === "cache" && ["set", "get_or_set", "delete"].includes(String(config.mode))) requireWorkflowScope(context, "write");
   const project = typeof config.project === "string" ? config.project : graph.metadata.project;
@@ -145,9 +149,13 @@ async function executeNode(node: WorkflowGraphNode, run: WorkflowGraphRun, graph
     if (source === "skills") return { output: await callTool("skills_search", { query: String(config.query ?? node.name), top_k: Number(config.limit) || 12 }, context, resolve), log: "Skill directory queried." };
     throw new Error("directory node source must be tools, workflows, sessions, projects, or skills");
   }
-  const flow = await executeFlowNode(node, config, graph, outputs, runtime); if (flow) return flow;
+  const flow = await executeFlowNode(node, config, graph, outputs, runtime, run); if (flow) return flow;
+  if (node.type === "output" && config.saveReport === true) {
+    const ref = typeof config.reportFrom === "string" ? config.reportFrom.trim() : "";
+    return saveWorkflowReport(ref ? { ...config, value: workflowPath(runtime, ref) } : config, graph, context);
+  }
   if (node.type === "output") return { output: Object.hasOwn(config, "value") ? config.value : { nodes: outputs }, log: "Workflow output collected." };
-  if (node.type === "loop") return loopTool(config, runtime, context, resolve);
+  if (node.type === "loop") return loopTool(run.id, config, runtime, context, resolve);
   if (node.type === "repeat") return repeatWorkflow(config, run, graph, context, resolve);
   if (node.type === "tool") {
     const tool = typeof config.tool === "string" ? config.tool : ""; if (!tool || BLOCKED_TOOL_NODES.has(tool)) throw new Error("tool node requires a bounded non-workflow tool");
@@ -160,6 +168,7 @@ async function executeNode(node: WorkflowGraphNode, run: WorkflowGraphRun, graph
     const { sendChannelText } = await import("@/lib/channels");
     return { output: await sendChannelText(config.channelId, { text: config.text, ...(typeof config.target === "string" && config.target ? { target: config.target } : {}) }), log: "Channel message sent." };
   }
+  if (node.type === "http_action") return { output: await runHttpAction(principal, config), log: "HTTP action accepted by its approved endpoint." };
   if (node.type === "integration") {
     for (const key of ["user", "provider", "connection", "operation"]) if (typeof config[key] !== "string" || !config[key]) throw new Error(`integration node requires ${key}`);
     const args = { user: config.user, provider: config.provider, connection: config.connection, operation: config.operation, ...(typeof config.tool === "string" ? { tool: config.tool } : {}), ...(graphObject(config.arguments) ? { arguments: config.arguments } : {}), ...(config.confirm === true ? { confirm: true } : {}), ...(context.workflowId ? { workflow_id: context.workflowId } : {}) };
@@ -168,24 +177,7 @@ async function executeNode(node: WorkflowGraphNode, run: WorkflowGraphRun, graph
   if (node.type === "project_function") { if (!project || typeof config.name !== "string") throw new Error("project_function node requires project and name"); return { output: await callTool("project_function_call", { project, name: config.name, input: graphObject(config.input) ? config.input : {}, ...(context.workflowId ? { workflow_id: context.workflowId } : {}) }, context, resolve), log: `Project function ${config.name} completed.` }; }
   if (node.type === "project_mcp") { if (!project || typeof config.server !== "string" || typeof config.tool !== "string") throw new Error("project_mcp node requires project/server/tool"); return { output: await callTool("project_mcp_call", { project, server: config.server, tool: config.tool, arguments: graphObject(config.arguments) ? config.arguments : {}, ...(context.workflowId ? { workflow_id: context.workflowId } : {}) }, context, resolve), log: `Project MCP ${config.server}.${config.tool} completed.` }; }
   if (node.type === "script") { if (!project || typeof config.script_id !== "string") throw new Error("script node requires project and script_id"); return { output: await callTool("project_script_run", { project, script_id: config.script_id, ...(context.workflowId ? { workflow_id: context.workflowId } : {}) }, context, resolve), log: `Script ${config.script_id} completed.` }; }
-  if (node.type === "agent") {
-    if (typeof config.message !== "string" || !config.message.trim()) throw new Error("agent node requires message");
-    if (typeof config.sessionRef === "string" && config.sessionRef.trim()) {
-      const { runDurableSessionTurn } = await import("@/lib/agent/session-turn");
-      return { output: await runDurableSessionTurn({ principal, sessionRef: config.sessionRef.trim(), objective: config.message, capabilities: context.capabilities, authority: context, persist: true }), log: `Durable agent turn completed for session ${config.sessionRef.trim()}.` };
-    }
-    if (typeof config.orgSeatId === "string" && config.orgSeatId) {
-      const seat = await resolveOrganizationSeat(config.orgSeatId), target = seat.target;
-      if (config.orgTargetDigest !== organizationTargetDigest(seat)) throw new Error("organization execution binding changed; review and save the workflow before running it");
-      if (seat.state !== "active" || seat.seatMode === "inactive") throw new Error(`organization seat ${seat.title} is not active`);
-      if (target.kind === "project-agent") { const args: Record<string, unknown> = { project: target.project, message: config.message, wait: config.wait !== false, plan_mode: Boolean(config.plan_mode), max_scope: ["read", "write", "exec"].includes(String(config.max_scope)) ? config.max_scope : "write" }; if (context.workflowId) args.workflow_id = context.workflowId; return { output: await callTool("project_agent_run", args, context, resolve), log: `Organization seat ${seat.title} routed to project agent.` }; }
-      if (target.kind === "local-agent") return { output: await callTool("local_agent_request", { target: target.ref, objective: config.message, ...(context.workflowId ? { workflow_id: context.workflowId } : {}) }, context, resolve), log: `Organization seat ${seat.title} routed to local agent.` };
-      if (target.kind === "a2a") return { output: await callTool("a2a_handoff", { target: target.ref, objective: config.message, return_immediately: config.wait === false, ...(context.workflowId ? { workflow_id: context.workflowId } : {}) }, context, resolve), log: `Organization seat ${seat.title} routed to A2A agent.` };
-      throw new Error(`organization seat ${seat.title} has no execution target`);
-    }
-    if (!project) throw new Error("agent node requires project or organization seat");
-    const args: Record<string, unknown> = { project, message: config.message, wait: config.wait !== false, plan_mode: Boolean(config.plan_mode), max_scope: ["read", "write", "exec"].includes(String(config.max_scope)) ? config.max_scope : "write" }; if (context.workflowId) args.workflow_id = context.workflowId; return { output: await callTool("project_agent_run", args, context, resolve), log: "Project agent action completed." };
-  }
+  if (node.type === "agent") return executeAgentNode(config, project, principal, context, (name, args) => callTool(name, args, context, resolve));
   if (node.type === "subflow") {
     if (typeof config.workflowId === "string" && config.workflowId) {
       const { child, latest } = await runWorkflowGraphChild(
@@ -196,6 +188,8 @@ async function executeNode(node: WorkflowGraphNode, run: WorkflowGraphRun, graph
         graph,
         context,
         resolve,
+        undefined,
+        config.manualEntry === true,
       );
       return { output: latest, log: `Workflow subflow ${child.name} completed.` };
     }

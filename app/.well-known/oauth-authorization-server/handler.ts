@@ -1,7 +1,6 @@
 import { publicOrigin } from "@/lib/mcp/origin";
 import { mcpEnabled } from "@/lib/mcp/scope";
 
-
 // RFC 8414 — authorization-server metadata. Public clients only (no secret),
 // PKCE S256 only; authorization_code + rotating refresh_token grants. Dynamic Client Registration is
 // advertised because Claude.ai, Cursor and mcp-remote all expect it; ChatGPT
@@ -15,6 +14,7 @@ const PUBLIC_CORS = {
 };
 
 export async function handleOptionsAuthorizationServer(): Promise<Response> {
+  if (!mcpEnabled()) return new Response("Not Found", { status: 404 });
   return new Response(null, { status: 204, headers: PUBLIC_CORS });
 }
 

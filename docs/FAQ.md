@@ -2,8 +2,8 @@
 
 ### Is MSO a real operating system?
 
-No. It is a self-hosted Next.js application with an OS-style workspace metaphor. The value
-is practical server control—Files, Terminal, Code, metrics, Browser, AI and managed apps—in
+No. It is a self-hosted Rust Shell + Svelte 5 + Bun/Node application with an OS-style workspace metaphor. The value
+is practical server control (Files, Terminal, Code, metrics, Browser, AI and managed apps) in
 one responsive browser UI.
 
 ### Is it safe to expose to the public internet?
@@ -11,7 +11,14 @@ one responsive browser UI.
 Treat an authenticated Owner session like SSH. MSO has signed sessions, device approval,
 filesystem bounds, rate limits and audits, but no third-party security audit. Prefer
 Tailscale/VPN or a tightly controlled HTTPS reverse proxy. Public showcases should use a
-separate `NEXT_PUBLIC_OS_DEMO=1` mock-only build.
+separate mock-only build (see [Public demo mode](./INSTALL.md#11-public-demo-mode)).
+
+### Is MSO open source?
+
+Not in the OSI sense. The source is public under [PolyForm Noncommercial 1.0.0](../LICENSE): you can
+read, run, change and share it for noncommercial purposes. Commercial use needs a
+[written license](../LICENSE-EXCEPTION.md). Code from before the license change keeps its MIT grant;
+see [license history](./LICENSE-HISTORY.md).
 
 ### Why password plus device approval?
 
@@ -73,15 +80,11 @@ real VPS. A public demo build is forced mock-only and does not expose live host 
 
 ### How do I add an MSO app?
 
-Create a vertical slice under `frontend/slices/<slug>/` and register its descriptor in the
-MSO shell manifest. Dock/launcher/search/routing/windowing consume the manifest rather than
-requiring per-surface edits. Shell features are nested under `appshell/features/*`; see
-`docs/ARCHITECTURE.md` and `docs/SLICE-CATALOG.md`.
+Add a Svelte 5 feature module under `frontend/svelte/src/lib/<module>/`, declare it in `frontend/svelte/src/lib/feature-contracts.ts`, and register it in `frontend/svelte/src/lib/shell/shell-registry.ts`. For standalone features that update independently of MSO core, package them under `~/.mso/features/` with `bun run feature:pack`; see `docs/ARCHITECTURE.md`, `docs/MODULAR-FEATURES.md`, and `docs/SLICE-CATALOG.md`.
 
-### Can I reuse slices outside MSO?
+### Can I reuse features outside MSO?
 
-That is a design goal. AppShell is generic and application slices keep their host coupling
-behind small adapters/contracts so they can be lifted into compatible Next.js projects.
+That is a design goal. Svelte 5 UI modules keep host coupling behind narrow API clients (`frontend/svelte/src/lib/host-api.ts` and `shell-bridge.ts`), and modular feature packages are self-contained static HTML/JS/CSS bundles.
 
 ### What does the Browser app actually run?
 
@@ -105,7 +108,7 @@ with the daemon's host privileges; MSO's browser origin split does not sandbox d
 
 Vendor SPAs need `allow-same-origin`. On the cockpit origin that would share the owner's
 browser realm/session. The safe default is no embedded dashboard; split-origin embedding is
-an explicit two-variable deployment decision. See `docs/MANAGED-APPS.md`.
+an explicit deployment decision. See `docs/MANAGED-APPS.md`.
 
 ### Can ChatGPT control MSO?
 

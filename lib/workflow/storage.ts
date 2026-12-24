@@ -1,5 +1,5 @@
 // One runtime process owns this in-memory store; active checkpoints avoid rewriting recipes.
-import { promises as fs } from "node:fs";
+import { promises as fs, mkdtempSync } from "node:fs";
 import { createHash, randomUUID } from "node:crypto";
 import os from "node:os";
 import path from "node:path";
@@ -10,9 +10,19 @@ let cache: WorkflowStoreState | null = null, cachePath = "", baseSnapshot = "";
 let needsMigration = false;
 const loadInFlight = new Map<string, Promise<WorkflowStoreState>>();
 let writeChain: Promise<unknown> = Promise.resolve();
+let testStoreDir: string | undefined;
+
+// Tests share the host temp root, so a predictable file name there is both a
+// cross-run collision and an insecure-temp-file sink. A private 0700 directory
+// created with mkdtemp keeps every vitest store (and its sidecar) unguessable.
+function vitestStorePath(): string {
+  if (!testStoreDir) testStoreDir = mkdtempSync(path.join(os.tmpdir(), "mso-skill-memory-test-"));
+  return path.join(testStoreDir, "skill-memory.json");
+}
+
 export function workflowStorePath(): string {
   const env = process.env.OS_SKILL_MEMORY_STORE?.trim();
-  if (process.env.VITEST && !env) return path.join(os.tmpdir(), `mso-skill-memory-test-${process.pid}.json`);
+  if (process.env.VITEST && !env) return vitestStorePath();
   return (env || path.join(os.homedir(), ".mso", "skill-memory.json")).replace(/^~(?=$|\/)/, os.homedir());
 }
 function legacySnapshot(raw: string) { return "legacy:" + createHash("sha256").update(raw).digest("hex"); }
@@ -23,7 +33,7 @@ export async function loadWorkflowStore(): Promise<WorkflowStoreState> {
   const current = loadInFlight.get(file); if (current) return current;
   const pending = (async () => {
     let raw: string;
-    try { raw = await fs.readFile(/* turbopackIgnore: true */ file, "utf8"); }
+    try { raw = await fs.readFile(file, "utf8"); }
     catch (error) {
       if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
       cache = EMPTY(); cachePath = file; baseSnapshot = ""; return cache;
@@ -32,9 +42,15 @@ export async function loadWorkflowStore(): Promise<WorkflowStoreState> {
     baseSnapshot = parsed.snapshotId ?? legacySnapshot(raw); needsMigration = parsed.version !== 3;
     cache = { version: 3, active: normalizeActive(parsed.active), recipes: normalizeRecipes(parsed.recipes) };
     try {
-      const overlay = JSON.parse(await fs.readFile(/* turbopackIgnore: true */ file + ".active.json", "utf8"));
+      const overlay = JSON.parse(await fs.readFile(file + ".active.json", "utf8"));
       if (overlay.version === 1 && overlay.baseSnapshot === baseSnapshot) cache.active = normalizeActive(overlay.active);
-    } catch (error) { if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error; }
+    } catch (error) {
+      if (error instanceof SyntaxError) {
+        // The sidecar only holds short-lived leases. Losing them must not lock every caller out of learned recipes.
+        const sidecar = file + ".active.json";
+        await fs.rename(sidecar, `${sidecar}.corrupt-${Date.now()}`).catch(() => undefined);
+      } else if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
+    }
     cachePath = file; return cache;
   })();
   loadInFlight.set(file, pending);
@@ -57,7 +73,9 @@ export async function persistWorkflowStore(store: WorkflowStoreState, activeOnly
     await atomic(partial ? file + ".active.json" : file, snapshot);
     if (!partial) await fs.unlink(file + ".active.json").catch((e: NodeJS.ErrnoException) => { if (e.code !== "ENOENT") throw e; });
   });
-  writeChain = run.catch(() => undefined); await run;
+  writeChain = run.catch(() => undefined);
+  // The new snapshot id never reached disk, so an active-only checkpoint would be ignored at restart.
+  try { await run; } catch (error) { if (!partial) needsMigration = true; throw error; }
 }
 /** Test-only cache reset. */
 export function resetWorkflowStoreCache(): void {

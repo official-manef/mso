@@ -7,7 +7,7 @@ let directory: string;
 beforeEach(async () => { directory = await fs.mkdtemp(path.join(os.tmpdir(), "mso-domain-cli-")); });
 afterEach(async () => { await fs.rm(directory, { recursive: true, force: true }); });
 function run(...args: string[]) {
-  return spawnSync("bun", ["--no-env-file", "--conditions=react-server", "scripts/mso-domain.ts", ...args], {
+  return spawnSync("bun", ["--no-env-file", "scripts/mso-domain.ts", ...args], {
     encoding: "utf8", timeout: 10_000,
     env: { ...process.env, OS_MANAGED_DOMAINS_STORE: path.join(directory, "domains.json") },
   });
@@ -27,9 +27,9 @@ it("rejects incomplete/unknown/credential arguments before any setup write", asy
   }
   expect(await fs.stat(path.join(directory, "domains.json")).catch(() => null)).toBeNull();
 });
-it("loads the shared domain CLI graph without the Next-only server-only marker", () => {
-  // The Orca bridge is server-only; the shared health module must reach it lazily
-  // so this Bun graph never tries to resolve the Next bundler alias `server-only`.
+it("loads the shared domain CLI graph without a missing server-only module", () => {
+  // The Orca bridge stays behind a dynamic import. This Bun graph must not fail
+  // by resolving a server-only package that is not installed.
   for (const args of [["status"], ["help"]]) {
     const result = run(...args);
     expect(result.status, result.stderr).toBe(0);

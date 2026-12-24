@@ -1,4 +1,4 @@
-export const INFRA_PROVIDER_IDS = ["dokploy", "cloudflare", "hostinger", "composio", "github", "vercel", "convex", "resend", "stripe", "clerk", "supabase", "telegram", "discord", "doku", "linear", "mcp", "mso-password", "openai-app", "google-oauth-app", "google-search-console", "google-analytics"] as const;
+export const INFRA_PROVIDER_IDS = ["dokploy", "cloudflare", "hostinger", "composio", "github", "vercel", "convex", "resend", "stripe", "clerk", "supabase", "telegram", "discord", "doku", "linear", "mcp", "mso-password", "openai-app", "google-oauth-app", "google-search-console", "google-analytics", "custom-api", "elevenlabs-mcp", "openai-mcp"] as const;
 export type InfraProviderId = (typeof INFRA_PROVIDER_IDS)[number];
 
 /**
@@ -18,7 +18,12 @@ export const CONVEX_LEGACY_PROVIDER_ID = "convex-cloud";
  */
 export type InfraProviderRef = InfraProviderId | typeof CONVEX_LEGACY_PROVIDER_ID;
 
+import { CONVEX_SNAPSHOT_OPERATIONS } from "@/lib/contracts/convex-snapshot";
+
+import { CONVEX_PROVISION_OPERATIONS } from "./provider-operation-contract";
+export { CONVEX_PROVISION_OPERATIONS };
 export const CONVEX_OPERATION_IDS = [
+  ...CONVEX_PROVISION_OPERATIONS,
   "convex.customDomains.list",
   "convex.customDomain.ensure",
   "convex.canonical.get",
@@ -26,6 +31,7 @@ export const CONVEX_OPERATION_IDS = [
   "convex.env.presence",
   "convex.project.deploy",
   "convex.snapshot.import",
+  ...CONVEX_SNAPSHOT_OPERATIONS,
 ] as const;
 export type ConvexOperationId = (typeof CONVEX_OPERATION_IDS)[number];
 export type ConvexOperationAvailability = "supported" | "unsupported";
@@ -49,6 +55,10 @@ export type ConvexOperationSupport = {
  * "supported" would only replace today's 404 with a mid-run failure.
  */
 export const CONVEX_OPERATION_SUPPORT: readonly ConvexOperationSupport[] = [
+  ...CONVEX_PROVISION_OPERATIONS.map(operation => ({ operation, cloud: "supported" as const, selfHosted: "unsupported" as const,
+    reason: "Provisioning and private environment setup require a Convex Cloud management connection." })),
+  ...CONVEX_SNAPSHOT_OPERATIONS.map(operation => ({ operation, cloud: "supported" as const, selfHosted: "unsupported" as const,
+    reason: "Private snapshots require a Convex Cloud management connection." })),
   {
     operation: "convex.customDomains.list",
     cloud: "supported",
@@ -110,6 +120,8 @@ export type InfraProviderDefinition = {
 export type InfraProviderSummary = {
   id: InfraProviderId; title: string; description: string; feature: boolean;
   configured: boolean; missing: string[]; values: Record<string, string>; fields: InfraField[];
+  /** Why the selected connection holds no readable direct credential (error code), when it does not. */
+  unavailable?: string;
 };
 export type InfraDoctorResult = { id: InfraProviderId; ok: boolean | null; detail: string };
 export type { IntegrationState as InfraStore, ConnectionSelector, IntegrationConnection, IntegrationUser } from "./identity";

@@ -4,12 +4,967 @@
 Newest first. `docs/PROGRESS.md` is the source of truth for *why* a change was made;
 this is the *what*, and it is what Settings → Account → About shows as “What's new”.
 
-## 2026-11-22
+## 2026-12-24
+
+**Added**
+
+- `integrations` preview and retry a cancelled CI job on the reviewed GitHub head
+- `integrations` verify GitHub access and publish a reviewed branch and draft PR
+- `rust` answer host metrics in Rust from the shell host
 
 **Fixed**
 
+- `security-store` publish complete recovery guards before acquisition
+- `integrations` validate the opened Git bundle through the host file descriptor
+- `mcp` keep compact integration metadata within budget and isolate installer tests
+
+**Changed**
+
+- `mcp` group compact tool descriptions by provider
+
+## 2026-12-23
+
+**Added**
+
+- `assistant` bring chat, assignments and peer replies to AI Alfa
+- `integrations` sign in to MCP servers from the connection page
+- `integrations` add custom MCP sign-in, custom API and two MCP servers
+- `integrations` choose the workspace from a menu and even out the panels
+- `shell` open Change OS as a submenu
+- `agent` let the owner grant a saved profile its own browser
+- `workflow` send one owner-approved HTTPS request with a workflow secret
+
+**Fixed**
+
+- `assistant` announce delivery status and identify the recipient of each reply
+- `test` make the zombie process check independent of machine load
+- `shell` keep context submenus clear of the menu and on screen
+- `test` drop an undocumented variable from the agent browser check
+- `security` say what a busy security store did to the request
+
+**Tests**
+
+- `shell` give the Change OS checks their own file
+
+**Docs**
+
+- distinguish the Svelte workspace from the Rust backend cutover
+
+## 2026-12-22
+
+**Added**
+
+- `browser` add an opt-in disposable browser for local fixtures
+- `http` answer byte ranges for static media
+
+**Fixed**
+
+- `settings` move switches at once while the save is running
+- `install` pin the updated installer core for Termux
+- `scripts` write single-line case checks the security scanner can parse
+- `rust-shell` give the credential policy dependency a version
+- `scripts` keep shell syntax the security scanner can parse
+- `changelog` refuse to rebuild the changelog from partial history
+- `ui` keep the iOS home status bar readable over picture wallpapers in light theme
+- `settings` offer Retry after a failed reload and clear the error once it works
+- `demo` keep the demo address and file previews inside the demo
+- `workflows` ask before closing a window with unsaved workflow edits
+- `managed-apps` follow uninstall and restore jobs until they finish
+- `catalog` keep MCP installs on the project the panel names
+- `assistant` show failed code copies and keep the latest reply in view on resize
+- `install` keep the bootstrap under its 4 KiB limit and document the 9Router data folder
+- `assistant` render split numbered steps, deep headings and annotated code fences
+- `workflows` add undo, a way out of save conflicts and live run state
+- `demo` never reach the host or fake a successful write in demo mode
+- `managed-apps` give dashboard errors advice that matches ticket sessions
+- `files` move to the folder in the address on browser back and forward
+- `media` open files named with # or ?, keep SVG entities and readable captions
+- `assistant` start new chats on the configured host model and explain a missing provider
+- `creative` continue the source after a reel split and keep undo useful
+- `shell-core` reload client routes that end in a file name
+- `creative` keep image proportions and crop the area the person selected
+- `ui` show the stored switch state after a failed save and run the new browser tests
+- `http` keep the app when a page with a file name in its URL is reloaded
+- `assistant` keep the prompt and partial reply when a chat is left mid-answer
+- `creative` save image exports as real image files instead of data URL text
+- `shell-core` recognise the n8n managed host
+- `vault` create the key file under a lock
+- `files` open the row the arrow keys selected when Enter is pressed
+- `terminal` bracket key bar pastes and follow application cursor mode
+- `workflows` keep workflow metadata when saving from the studio
+- `shell-core` harden hybrid proxy framing, paths and response headers
+- `shell-core` apply the shared credential policy to native fs handlers
+- `credential-policy` catch hidden secret exports and empty-user urls
+- `files` keep unsaved edits, running changes and existing files safe
+- `sandbox` stop root, working directory and descriptor escapes
+- `artcraft` do not wait forever for a worker that already ended
+- `auth` return focus after a failed sign-in and explain missing setup
+- `integrations` report a created connection when its setup cannot open
+- `channels` require the bound chat for an agent group channel
+- `security` keep credential redaction linear on long tokens
+- `settings` keep forms, sign-in and results visible across reloads
+- `files` never replace an existing file on rename, move, copy or undo
+- `settings` write project MCP changes to the inspected target
+- `mcp` keep provider lists usable when one default is external
+- `workflow` redact headers, JSON fields and key blocks from persisted memory
+- `settings` never show a value the host did not save
+- `files` act on the exact listed name instead of a trimmed one
+- `shell` trap and restore keyboard focus and stop dead back steps
+- `shell` offer a reload when a lazy chunk is gone after a deploy
+- `editor` ask before a save replaces content that changed on disk
+- `editor` keep CRLF line endings and refuse to edit undecodable files
+- `auth` never abandon a password rotation that is already in flight
+- `infra` keep the inventory failure visible after running diagnostics
+- `managed-apps` redact bare Groq, xAI and Google keys in transcripts
+- `managed-apps` back 9Router up from NINE_ROUTER_DATA
+- `artcraft` verify a stored worker pid before killing it
+- `managed-apps` roll T3 Code back when the new release does not start
+- `editor` stop the markdown preview from freezing on fences with an info string
+- `agent-group` let long discussions continue and end helper processes
+- `agent` decode split characters and answer every ACP request
+- `managed-apps` kill the whole tree of a cancelled job before freeing its lock
+- `workflow` authorize script listing, retry the original branch and resolve shared webhook ids
+- `workflow` survive a truncated lease checkpoint and a failed snapshot write
+- `shell` keep pinned windows and snap assist on top in long sessions
+- `agent` keep the user's original requests when a session is compacted
+- `agent` report failed durable turns and keep concurrent history
+- `ai` stop concurrent saves from corrupting a chat thread
+- `managed-apps` apply the proxy deadline to headers, not to streamed bodies
+- `managed-apps` survive a failed ssh spawn and serialize tunnel changes
+- `workflow` recover dead runs after reboot, container restart or a failed final write
+- `workflow` stop retries, loops, waits and child runs on request
+- `gate` run the full gate when the changed files cannot be determined
+- `install` explain root and missing unzip before installing
+- `gateway` warn that public visitors share one login limit
+- `cli` name an unreachable server and stop evaluating password, verb and upload names
+- `managed-apps` keep the previous container until its replacement is healthy
+- `workflow` merge only the branches a run selected
+- `managed-apps` keep the snapshot being restored out of backup pruning
+- `install` make first install and re-run work on a fresh vps
+- `pwa` use a png apple touch icon
+- `update` sync svelte dependencies and explain pinned release installs
+- `workflow` keep run receipts writable and pruning tolerant of races
+- `pwa` keep raster icons in public with the other shared assets
+- `workflow` never cache a stale graph store after a concurrent write
+- `ai` stop turns on provider failures and never run a truncated tool call
+- `pwa` ship raster install and touch icons
+- `assistant` keep memory, compacted context and the request in long turns
+- `http` drop stale encoding headers from proxied app responses
+- `security` redact url passwords that have no user name
+- `memory-graph` bound link scanning and unresolved nodes
+- `skills` read folded and CRLF skill descriptions
+- `server` stop cutting off slow uploads and in-flight requests
+- `features` refuse packages the server would ignore and keep the installed version
+- `files` list a symlink to a file as a file
+- `temp-share` survive an unreadable store when a link expires
+- `host-fs` let slow clients finish a large archive download
+- `shell` keep feature content clear of window edges across five shells
+- `shell` remove the extra window inset and add Change OS to right-click
+- `update` restart a replaced Rust shell after verified updates with owner opt-in
+- `assistant` adapt the Manef chat layout and handle missing Alfa reads
+
+**Faster**
+
+- `memory-graph` bound the web layout work on large graphs
+
+**Changed**
+
+- `browser` split the local agent session and its test programs
+- `changelog` keep the history check inside the generator
+- `changelog` keep the generator inside the line limit
+- `changelog` move the history check into its own file
+- `svelte` keep the preview asset middleware within its size budget
+- `editor` keep the tab controller within the file size ratchet
+- `workflow` keep the mutation route within its size ratchet
+- `ai` split shared wire types and Anthropic message mapping
+- `a2a` keep the agent card module within its size limit
+- `capabilities` fold the slice bookkeeping onto one line
+- `host-fs` keep fs.ts within the file size ratchet
+- `capabilities` keep the execution kernel within its size limit
+- `infra` keep the stored connection selector out of import cycles
+
+**Tests**
+
+- stop closing shells from writing into the test home
+- name module types so the security scanner can parse three suites
+- resolve two scanner findings in test files
+- `managed-apps` keep the Hermes fixture off the host's user bus
+- `browser` use one variable for optional screenshots
+- `assistant` expect the read of the host's provider settings
+- `cli` read the finder result the way the CLI does so no byte is lost at exit
+- `managed-apps` expect the ticket session advice and run the files safety browser test
+- `install` follow the per-checkout update hint
+- `infra` move the inventory failure test to its own file
+- `shell` select the settings dock button by its real label
+- `managed-apps` give the proxy deadline tests their own file
+- `install` make the bootstrap preflight fixture portable
+- `managed-apps` expect 9Router's fixed container port behind the loopback bind
+- `auth` list the rfc 9728 metadata path as public
+- keep the suite out of the operator's real home and OS_* settings
+- `exec` do not mistake an unreaped zombie for a live process
+- `terminal` keep the parallel-open check inside the size ratchet
+- `update` recheck the release at restart and retain an explicit remote check
+
+**Docs**
+
+- `progress` record the reasons behind the audit's later fixes
+- `development` plain punctuation in the demo note
+- `env` document the z.ai usage key
+- `github` make the pull request template usable for outsiders
+- `github` fix the bug form and give licence requests a working form
+- `security` keep the reporting policy to what is known
+- `security` say which versions get fixes and how reports are handled
+- `development` drop next.js-era sections and fix the setup steps
+- fix stale cookie, runtime, licence and link statements
+- `install` correct release updates, proxy hops, demo flags and cookies
+- `env` describe the bun server and both demo flags
+- `channels` state what an agent-group telegram channel requires
+- `mcp` list the path-specific resource metadata url
+- `contributing` add an outsider path and match the strict changelog gate
+- `readme` put licence, audience, demo and security limits first
+- `progress` record the whole-repository audit
+- `env` drop variables that no code reads
+
+**Chores**
+
+- `rust` pin the desktop build tools and correct the third-party notices
+
+**Build**
+
+- `deps` upgrade the vault cipher and keep wiping its key
+- `desktop` commit the tauri dependency lockfile
+
+**Other**
+
+- `managed-apps` drop em dashes from operator-facing messages
+
+## 2026-12-21
+
+**Added**
+
+- `integrations` demo logins, Google consent and deep links in Svelte
+- `integrations` owner settings, folder routing and variables in Svelte
+- `integrations` manage named connections from the Svelte view
+- `rust` move the integrations catalog out of compressed TypeScript
+- `rust` add a Dokploy client that is safe to retry
+- `rust` start the Rust server port with step 0
+
+**Fixed**
+
+- `prefs` refuse to overwrite a damaged preferences file
+- `projects` do not block on a named pipe in candidate seeds
+- `upload` bound multipart framing separately from file bytes
+- `a2a` reject loopback interfaces advertised by public agent cards
+- `a2a` keep the task store usable and detached runs from crashing the server
+- `infra` drop cached composio sessions with their credential
+- `infra` return demo login refusal codes to the workspace
+- `channels` stop one source from exhausting the shared webhook budget
+- `exec` refuse a recursive delete of root in every common spelling
+- `projects` route candidate search through the shared role gate
+- `channels` authenticate telegram agent group webhooks
+- `infra` revoke the canonical url key after a malformed create reply
+- `capabilities` attribute v3 calls to their feature slice
+- `mcp` reject tool arguments that are not an object
+- `infra` record rejected composio and linear keys as invalid
+- `infra` validate dokploy domain port and tls before writing
+- `projects` never resolve an unknown hint to a non-latin project name
+- `security` strip more credential names from child processes
+- `packages` report zypper package names instead of repositories
+- `monitor` correct cpu, network and disk readings on docker and kvm hosts
+- `infra` label convex rows by method in the project view
+- `host-fs` bound glob matching and tree walks
+- `infra` run convex operations on rows kept under the retired key
+- `mcp` honour the shorter timeout of terminal execute
+- `mcp` apply token limits to read pipeline children
+- `infra` keep provider list and removal errors typed
+- `audit` record the device behind host mutations and explain refusals
+- `mcp` carry destructive and network hints into v3 actions
+- `mcp` apply the kill switch to every method and serve path metadata
+- `oauth` report unsupported response types and a full client list on consent
+- `auth` answer 400 instead of 500 to malformed owner requests
+- `projects` stop project children from crashing or outliving the server
+- `cli` show desktop status on hosts without the column tool
+- `artcraft` do not report a killed job as unreaped when only zombies remain
+- `mcp` advertise every value a v3 argument accepts
+- `terminal` hold the eight-shell cap for parallel opens
+- `exec` enforce job limits, reap survivors and close job stdin
+- `infra` guard provider writes and removals like connection delete
+- `mcp` keep the canonical tool identity of v3 actions
+- `terminal` release the shell when its stream ends during replay
+- `infra` export every built-in connection method
+- `mcp` close dns rebinding gap in the loopback origin check
+- `mcp` revoke pending authorization codes with revoke all
+- `host-fs` refuse to edit files that are not valid utf-8
+- `auth` refuse a wrongly shaped device store instead of emptying it
+- `mcp` keep the credential store writable under normal use
+- `security` apply the ipv4 policy to nat64 and 6to4 addresses
+- `security` keep a 204 or malformed reply from crashing the server
+- `host-fs` keep file permissions and owner when content is replaced
+- `config` stop credential loss on damaged or concurrent config writes
+- `terminal` start a new pty host after the old one is killed
+- verify the demo folder on write and stabilize Rust loopback fixtures
+- format Dokploy retries and clarify installer and scanner failures
+- `mcp` publish the ChatGPT file upload bridge on mso_terminal
+- `mcp` call V3 tools from the MCP Apps widget
+- `frontend` keep the frame comment filter parseable for Semgrep
+- `mcp` audit V3 actions with the legacy outcome of their raw result
+- `mcp` return V3 tool names from workflow start orientation
+- `install` pin the public installer to a tagged release
+- `mcp` fail closed on an unset scope ceiling and stop trusting forwarded hosts for OAuth issuer
+
+**Changed**
+
+- `config` keep store types in a leaf module
+- `shell` move the macOS dock popovers and system glyphs out
+- `shell` move the macOS menu bar status items into components
+- `shell` split the iOS Home Screen into focused components
+- `frontend` one shared EmbeddedFrame for every iframe
+
+**Tests**
+
+- `mcp` run real commands in the v3 identity fixture
+- `forge` cover promotion and container isolation without a Docker daemon
+- `gateway` judge a stopped process by state, not by signal 0
+- `update` ignore git config injected through GIT_CONFIG_COUNT
+- run owner and permission tests as an unprivileged account when root
+- `auth` pin which routes answer below the owner role
+- submit complete setup requests before early rejection
+- `orca` run every scripts/**/*.test.mjs suite in bun run check
+
+**Docs**
+
+- `mcp` name V3 tools in official skills and integration pointers
+
+**Chores**
+
+- remove dead code and stale evidence docs
+- `features` ratchet fixed radius and px font sizes in feature modules
+
+**CI**
+
+- keep every main verification and fail closed on an unreadable scope
+- `dast` compare pass age by epoch so Semgrep can parse the gate
+- `dast` scan only an online target and gate offline runs on a recent pass
+
+**Other**
+
+- `release` rustfmt mso-release and elide a needless lifetime
+
+## 2026-12-20
+
+**Added**
+
+- `mcp` follow the host theme and protect private setup in AI widgets
+- `mcp` resume sparse skill catalogs and rank trusted guides by intent
+- `integrations` use eye and copy icons for private key inputs
+
+**Fixed**
+
+- `mcp` share browser fixtures and handle grouped UI results
+- `integrations` verify the sibling widget origin through the hybrid host
+- `integrations` pair private setup grants with their forms and recover expired submissions
+- `integrations` preserve private setup through Rust and document Cloudflare MCP
+- `skills` recognize bilingual word order and service failure variants
+
+**Changed**
+
+- `mcp` keep search helpers and access tests within module boundaries
+
+**Tests**
+
+- `integrations` keep the setup fixture fully parseable by Semgrep
+
+## 2026-12-19
+
+**Added**
+
+- `integrations` restore Owner reveal and masked copy for saved credentials
+- `mcp` narrow authorized discovery by name and share scoped HTTP reads
+
+**Fixed**
+
+- `update` pin private listener state before validation and reads
+- `rust` preserve MCP routing headers through the shell proxy
+- `svelte` type optional build stamps and the Git revision reader
+- `build` keep commit metadata inputs explicit for the configuration contract
+- `build` stamp Svelte archives and protect assets served by Rust
+- `svelte` restore registered apps after sign-in and stabilize desktop startup
+- `rust` forward the Svelte ArtCraft viewer routes and check proxy coverage
+- `http` propagate disconnects through Bun routes and advertise allowed methods
+- `jellykit` enlarge attribution link targets on touch devices
+
+**Tests**
+
+- `migration` detect framework regressions and measure the authenticated Svelte shell
+
+**Docs**
+
+- `migration` document the Svelte, Bun and optional Rust runtime boundaries
+
+## 2026-12-17
+
+**Added**
+
+- `shell` add Jellykit category windows and 552 attributed tool links
+- `artcraft` add local 20-CLI ArtCraft runtime and Universal Preview
+
+**Fixed**
+
+- `artcraft` run common image jobs in process and serve cached media previews
+- `jellykit` register static resource limits and document test options
+- `artcraft` remediate CodeQL SVG sanitization and O_NOFOLLOW TOCTOU alerts
+
+**Tests**
+
+- `artcraft` reconcile CLI route, env-example, and V3 action contracts
+
+**Other**
+
+- `artcraft` keep bin/mso.test.ts within ESLint max-lines limit
+
+## 2026-12-16
+
+**Added**
+
+- `integrations` share provider navigation across browser surfaces
+- `shell` connect desktop tools and precompress Svelte assets for the Rust host
+- `rust-shell` serve compressed assets with revalidation and ranges
+- `shell` restore live wallpaper and theme preset controls
+- `shell` edit desktop widgets from a gallery
+- `shell` add session notification center and connection status
+- `shell` animate desktop windows into their Dock and taskbar targets
+- `store` connect inventory, lifecycle receipts and extension management
+- `integrations` add bounded Convex, GitHub and Vercel actions and private forms
+
+**Fixed**
+
+- `ci` catch a stale changelog before local PR builds
+- `shell` close widgets on lock and verify negotiated Rust assets
+- `shell` dismiss theme picker with Escape from search
+- `installer` update semver to 7.8.6 for GHSA-rfgr-cjwv-66j6
+- `workflows` scope semantic status colors to graph badges
+- `workspace` keep compact controls readable and defer App Store dialogs
+- `a11y` align window controls, keyboard navigation and graph targets across shells
+- `shell` restore appearance, device controls and window-specific state
+- `integrations` keep owner context and make narrow tool navigation accessible
+- `workflows` keep graph focus, task receipts and monitoring state consistent
+- `assistant` preserve session drafts, room routing and recovery state
+- `studio` protect in-flight edits, previews, timeline playback and selection
+- `runtime` recover Camoufox and dashboard sessions and isolate terminal tabs
+
+**Faster**
+
+- `ci` compile Svelte once in the static verification job
+- `shell` load isolated demo fixtures only on the first demo request
+
+**Changed**
+
+- `rust-shell` bound directory reads with take and simplify template parsing
+- `workflows` keep graph styles with the canvas stylesheet
+
+**Tests**
+
+- `integrations` follow mobile owner navigation
+- `shell` require Svelte owners for seven desktop controls
+- `shell` preserve history item types after reset assertion
+- `integrations` isolate Convex dispatch from external network requests
+- `integrations` specify the malformed multiline Convex fixture directly
+
+**Docs**
+
+- link desktop controls within the README line budget
+- `shell` use the exact notification command in the desktop guide
+- audit remaining TSX references and correct runtime comments
+
+**Chores**
+
+- `bundle` re-baseline entry ceiling for provider workspace batch
+
+**Other**
+
+- `shell` preview live readings in the widget gallery
+
+## 2026-12-15
+
+**Added**
+
+- `ui` adapt 37 launchers and feature controls across five Svelte shells
+- prepare MSO 0.3.0 preview with responsive shells and MCP walkthrough
+- `mcp` consolidate 129 tools into 20 V3 public tools and improve HTTP protocol diagnostics
+- `capabilities` add V3 action-aware capability registry and system snapshot
+
+**Fixed**
+
+- `forge` locate the system Docker client on cloud hosts
+- `mcp` avoid Semgrep partial parse syntax in tools-v3-infra test
+- `config` document MCP V3 env vars and re-review expired CVE-2026-112366 Trivy waiver
+
+**Faster**
+
+- `rust` stream static assets and add local shell host commands
+
+**Tests**
+
+- wait for shell opening geometry and reuse the Chromium launcher
+
+**Docs**
+
+- show MSO v0.3.0 on desktop, mobile and CLI with MCP V3 examples
+- `mcp` add MCP V3 audit, architecture, mapping, security, benchmark, and rollback docs
+
+**Other**
+
+- Keep shortcut drag centers consistent and simplify Android app chrome
+- Exchange occupied shortcut positions on drop and keyboard moves
+- Align launcher defaults, mobile controls and shell QA with actual viewport geometry
+- Refine five OS shells, feature workflows and access management with browser regressions
+- Document the 37-app review, refresh tours and distinguish local tests from release evidence
+- Improve workspace flows across five shells and verify live access to native metrics
+
+## 2026-12-13
+
+**Added**
+
+- `integrations` redesign 3-pane workspace console and mobile experience
+- `subagent` optional exact model binding, verified before any model call
+
+**Fixed**
+
+- `shell` fix iOS Modern light status contrast and seamless sheet background
+- `shell` preserve Workflows and Memory Graph root padding in edge windows
+- `mobile` polish runtime apps, integrations, media, and align Apple scroll probes
+- `mobile` eliminate nested scroll traps, raise modal z-index, and use dvh with safe areas
+- `mobile` repair Code Editor grid, Files bottom inset, Terminal drawer, and Assistant scroll
+- `ui` scope infra CSS, style DevicesPanel, and remove mobile feature headers and scroll traps
+- `shell` align mobile overlays with safe areas, visual viewport, and 44px targets
+- `settings` scope section stylesheets and remove mobile scroll traps
+- `settings` eliminate triple iOS headers and nested card padding
+- `shell` prevent modern iOS nav bar clipping and sync Android visual viewport
+- `shell` lock iOS mobile viewport, gate bezel chrome, and wire scroll collapse
+- `shell` lock mobile visual viewport and deduplicate safe-area and edge padding
+- `shell` type the demo phone-shell read
+- `shell` honor a stored iOS phone choice and scroll features
+- `shell` keep the Android dock inside the phone width
+- `subagent` treat supplied-but-malformed model fields as errors, not omission
+
+**Tests**
+
+- `shell` add iOS mobile shell layout regression tests and progress note
+- `extensions` open the app via the desktop icon on the macOS shell
+
+**Docs**
+
+- align the Svelte snapshot with the in-progress iPhone check
+- mark the real-device iPhone check in progress
+
+## 2026-12-12
+
+**Added**
+
+- land unmerged desktop, terminal, browser, and Camoufox branches (#489)
+- `files` match Windows File Explorer chrome (#488)
+- `shell` list windows from the Windows taskbar (#487)
+
+**Fixed**
+
+- `runtime` accept the Windows rust host exe
+- `desktop` keep cross-OS targets after the Linux bundles
+- `settings` import widget configuration from a legacy backup (#492)
+- `tests` keep uninstall preview and update fixtures runnable
+- `rust-shell` forward product routes the hybrid host dropped
+- `shell` simplify the desktop terminal and keep Android on one screen (#491)
+- `terminal` keep the login shell alive when the server is Bun (#490)
+
+**Tests**
+
+- `integrations` give the finder PTY time to paint under load
+- exempt desktop smoke env and recheck late images
+- `rust` accept unavailable process lists off Linux
+- smoke the Linux Tauri desktop session
+- require a Linux desktop installer artifact
+- lock the Tauri desktop bundle contract
+- treat the git config count as runner state
+- keep the git fixture override in the suite setup
+- stop fixture git from inheriting signing and fsmonitor
+- `proxy` keep the machine-protocol file inside the line limit
+
+**Docs**
+
+- keep the cutover note free of the operator hostname
+- record the production Rust shell cutover
+- record the cross-OS desktop bundles in the score
+- regenerate the derived changelog for the desktop branch
+- record the Linux Tauri crate without moving the score
+
+**Chores**
+
+- `desktop` ignore local Tauri build output
+
+**Build**
+
+- `desktop` bundle Linux deb and AppImage icons
+
+**CI**
+
+- `desktop` keep Rust warning flags in the step environment
+- `desktop` package without the Linux metrics drill
+- `desktop` give cross-OS bundles a longer budget
+- add unsigned desktop bundle workflow
+
+## 2026-12-11
+
+**Added**
+
+- `shell` Apple chrome, desktop selection, and Windows settings (#481)
+
+**Changed**
+
+- `runtime` run the host on Bun without Next types (#486)
+- `http` drop the unused server-only marker (#485)
+
+## 2026-12-10
+
+**Fixed**
+
+- `ui` repair audit failures across files, catalog, terminal, and phone shells (#480)
+
+## 2026-12-09
+
+**Added**
+
+- `shell,files` restore macOS Liquid Glass vibrancy and add Atlas workspace features (#478)
+- `files` adopt apple-os-shell Finder UI and Atlas workspace features (#477)
+
+**Fixed**
+
+- `integrations` keep the Convex console bound to the viewed owner and honest about failures (#476)
+- `settings` keep the staged browser backup and stop claiming an unverified update (#474)
+- `svelte/explorer` reject HTML fallbacks and recover expired downloads (#472)
+- `svelte/scheduler` keep cadence previews accurate and preserve edits on conflict (#471)
+- `audit` close the December shell-execution paths and performance ceilings (#473)
+
+**Other**
+
+- Fix opening PDFs from Files (#470)
+
+## 2026-12-08
+
+**Fixed**
+
+- `extensions` navigate the tab list with manual activation
+- `shell` keep the cockpit unlocked when host telemetry fails
+- `shell` device first-open, phone title, and desktop widget band (macOS + Windows) (#469)
+
+**Tests**
+
+- `shell` pin cockpit unlock when host telemetry is unavailable
+
+**Docs**
+
+- record the merged shell and device slice in the changelog
+
+## 2026-12-07
+
+**Added**
+
+- `media` restore v1 media viewer parity, assistant model binding, and settings fixes (#466)
+- `shell` restore legacy dock size and magnification preferences (#462)
+- `workflows` add MSO task apps and completion-gated agent handoffs (#452)
+
+**Fixed**
+
+- `shell` honor legacy widget on/off flag and add parity audit record (#467)
+- `shell` keep legacy widget positions when v2 saves settings (#455)
+- `settings` preserve shell preferences when restoring legacy backups (#454)
+- `settings` verify build SHA readback before grading update success
+
+## 2026-12-06
+
+**Added**
+
+- `settings` expose Dock and Menu Bar controls in Settings Appearance and enable menu bar monitors by default (#451)
+- `shell` add Muelle-inspired dock physics, grouping, smart-hide, and menu bar monitors (#450)
+
+## 2026-12-05
+
+**Fixed**
+
+- `mcp` reflow Integrations in ChatGPT embeds (#449)
+
+**Other**
+
+- Fix Convex deploy-key onboarding and deployment execution (#447)
+
+## 2026-12-03
+
+**Added**
+
+- `integrations` connection console with brand marks, user scope, search and MCP pointers (#446)
+
+**Fixed**
+
+- `docs` regenerate CHANGELOG after #446 squash
+
+## 2026-12-02
+
+**Fixed**
+
+- `docs` regenerate CHANGELOG after #444 squash
+- `security` override tar to ^8.0.5 in isolated node-gyp bootstrap (#445)
+- `docs` regenerate CHANGELOG after #441 squash
+- `ui` restore four affordances lost in the Next.js to Svelte rewrite (#439)
+
+**Faster**
+
+- `test` speed up Vitest (lazy Anthropic SDK, pure fast lane, top-5 hotspots) (#444)
+- `ci` parallelize Verify into 3 jobs and record speed lanes 03-06 (#443)
+
+**Docs**
+
+- `prd` measure the five rejected claims instead of restating them (#442)
+- `ux` parity gate, gap inventory and performance measurements from six verification lanes (#441)
+
+## 2026-12-01
+
+**Added**
+
+- `integrations` add private Convex snapshots to Svelte (#433)
+
+**Fixed**
+
+- `self-update` give the asset-graph probe the helper 60s ceiling (#438)
+- `scripts` make the changelog gate tolerate a squash merge (#437)
+- `docs` regenerate CHANGELOG after #435 squash (#436)
+- `docs` make the changelog gate real in CI and correct the PRD claims (#434)
+- `scripts` make the Svelte script scanners and route walk CodeQL-clean (#429)
+
+**Docs**
+
+- `perf` label every Rust shell claim with how it was measured (#435)
+- `prd` add product requirements with measurable objectives and honest status (#432)
+
+**CI**
+
+- `svelte` run os-shell-matrix in Verify workflow (#431)
+
+## 2026-11-30
+
+**Fixed**
+
+- `cli` report and repair narrow git fetch refspecs in mso doctor (#428)
+- `terminal` select scrollback matches by buffer row, not viewport row (#423)
+- `svelte/files` drop dead iOS Files tabbar and filter CSS (#426)
+- `svelte/editor` dress the xterm pane in the editor terminal drawer (#422)
+
+**Tests**
+
+- `qa` land the Apple shell acceptance harness and unblock its sw.js false failure (#425)
+- `svelte` repair the OS shell matrix suite the editor lane left broken (#427)
+
+**Docs**
+
+- `progress` correct the Settings parity audit after #394, #400 and #409 (#424)
+
+## 2026-11-29
+
+**Added**
+
+- `svelte/shell` port the v1 desktop widget stack and app icons (#421)
+- `svelte/shell` land the Apple sheet, slider and squircle components, plus brand tiles (#419)
+- `v2` audit cleanup, gate parity, and Tier 1 feature restoration (#409)
+
+**Fixed**
+
+- `svelte/shell` brand marks for embedded products, per-platform for OS shell apps (#420)
+- `security` two audit findings — an unrevokable MCP grant and delegated writes to git's config (#405)
+
+**Tests**
+
+- `e2e` fail the deploy probe when a host serves no baseline security headers (#403)
+
+**Docs**
+
+- `progress` record why the 853-line Apple components stay unlanded (#416)
+- `progress` record the #409 landing and the two CI-only gate defects
+- `progress` record the branch and worktree cleanup (#408)
+
+**CI**
+
+- `deps` stop Dependabot bumping @types/node past the runtime baseline (#415)
+
+## 2026-11-28
+
+**Added**
+
+- `svelte/settings` browser backup for the four keys v2 still reads (#400)
+- `svelte/creative` drag trim handles on the reel timeline (#386)
+- `svelte/editor` restore the integrated terminal the legacy IDE had (#390)
+
+**Fixed**
+
+- `settings` preserve browser fetch receiver for update actions
+- `settings` restore guarded MSO software updates
+- `security` restore baseline response headers the Svelte cutover dropped (#383)
+- `e2e` point the deploy probe at the immutable build namespace (#385)
+- `svelte/creative` undo no longer skips a step after a half-open edit (#387)
+
+**Changed**
+
+- `settings` isolate update outcome and regression tests
+
+**Tests**
+
+- `security` assert the audit trail redacts real credentials, not benign text (#388)
+
+**Docs**
+
+- `progress` record the branch and PR consolidation triage (#402)
+
+**CI**
+
+- `codeql` never cancel a main analysis, which Scorecard counts as unscanned (#392)
+
+## 2026-11-27
+
+**Added**
+
+- `svelte/creative` wire the Image Editor canvas studio into the app shell (#380)
+
+**Fixed**
+
+- `proxy` send Permissions-Policy on the cockpit document (ZAP 10063)
+- `svelte/creative` Media Studio asset form threw on number-bound duration
+- `svelte/files` finish the interrupted Files Manager refactor
+- `svelte/editor` remove the Run console wired to the headless doc endpoint
+- `security` redact every persisted telemetry sink through one redactor (#381)
+- `ui` render real MCP toolCount and normalize Finder Copy path (#375)
+
+## 2026-11-26
+
+**Added**
+
+- `shell` add T3 Connect workspace to Svelte MSO
+
+**Fixed**
+
+- `settings` render all phases of an MCP activity call
+- `mcp` complete OAuth in a separate callback navigation
+- `settings` load MCP status independently of recent activity
+
+**Tests**
+
+- `settings` keep MCP regression independent of environment
+
+**Other**
+
+- Review/apple shell on f4347890 (#373)
+- Merge Apple OS Shell v2 and Finder fixes (#368)
+
+## 2026-11-25
+
+**Added**
+
+- `svelte/files` grid view, quick look, upload bar, zip panel, entry menu
+- `svelte/settings` wire AI models, MCP, memory, system, about sections and theme presets
+- `svelte/assistant` chat composer, message content, threads sidebar, inspector
+- `svelte/editor` code editor tabs, find/replace, markdown preview, run drawer
+- `svelte/creative` image editor toolbar, crop overlay, layers, and export modal
+- `svelte/creative` reel editor timeline, asset bin, inspector, and media studio models
+- `svelte/workflows` workflow studio with palette, inspector, runs panel, canvas math, and draft ops
+- `svelte/monitor` restore System Monitor sparklines, sortable processes, and Service Center journal logs
+- `svelte/integrations,infra` restore Integrations, Channels CRUD, and Dokploy/Cloudflare Infrastructure UI
+- `svelte/agents` restore Memory Graph SVG canvas, Org Chart, Agent Group room, and Obsidian-style Agent Vault
+- `svelte/media,runtime,docs,create` restore Media Viewer, Pickers, Runtime Apps, Docs, and Create App UI
+- `svelte/managed-apps` restore AppDeck lifecycle, preflight, logs, backups, discovery, and Packages UI
+- `svelte/catalog` restore App Store card grid/detail drawer and Extensions + Skill Market UI
+- `svelte/terminal` restore multi-tab PTY terminal, safe ANSI color rendering, scrollback search, and mobile keybar
+
+**Fixed**
+
+- `security` resolve 2 CodeQL alerts and 3 Semgrep parse errors from the UI merge
+- `proxy` close cockpit allowlist drift and add a parity guard
+- `proxy` allow GET /api/v1/sys/services/logs in dev and Rust proxy allowlists
+- `svelte/workflows,creative` replace structuredClone with JSON clone so Svelte 5 $state proxies no longer crash window mounts
+
+**Changed**
+
+- `svelte` split oversized settings, files, workflows, creative, editor, catalog, runtime-apps, assistant modules to satisfy architecture ratchets
+- `svelte/files,workflows` split FilesManager and WorkflowsApp into focused child components to meet repo module budgets
+
+**Tests**
+
+- `svelte/media` replace operator home path with portable demo fixture in instance-literal guard
+
+## 2026-11-24
+
+**Added**
+
+- `svelte` restore 5-shell OS fidelity, asset packaging, deep links, iOS Modern, and offline demo (#367)
+- `shell` restore 1:1 MSO OS shells (floating windows, context menus, macOS/Windows/iOS/Android/Dashboard) in Svelte 5
+- `ui` restore authentic MSO OS shell UI (wallpapers, lockscreen, glass dock, macOS/Windows/iOS/Android chrome)
+- `ci` upgrade dynamic pre-push gate for Rust/Svelte/docs-only and parallel agent worktrees (#365)
+
+**Fixed**
+
+- `runtime` enable erasableSyntaxOnly and replace parameter properties breaking 109/128 API routes under Node strip-types
+- `csp,install` inject per-request CSP nonce into Svelte HTML and remove remaining next build calls
+- `deploy` promote Svelte 5 + Rust builds in self-update and verify /_app/immutable assets
+- `managed-apps` route probe errors through errorMessage, closing CodeQL #210 (#364)
+- `security` prove exception messages are stack-free at the JSON sink (#210)
+
+**Docs**
+
+- revalidate comparison matrix (2026-11-24) and update living docs for Rust + Svelte 5
+- `readme` highlight Now in Rust + Svelte 5, add minimum specs, remove Next.js comparison media
+
+## 2026-11-23
+
+**Added**
+
+- remove Next.js/React and complete full Svelte 5 + Rust Shell cutover
+
+**Fixed**
+
+- `security` close CodeQL #211 file-system race and #210 stack-trace exposure
+- `security` collapse duplicate npm install site so Scorecard alert #209 clears
+- `security` format case blocks so Semgrep --strict stops failing SAST
+- `native` import route modules via file: URL so Windows paths resolve
+- `native` point host launcher at Svelte build and node runtime
+
+**Chores**
+
+- `gitignore` ignore root test-results/ so a local Playwright run cannot block preflight
+
+## 2026-11-22
+
+**Added**
+
+- `appdeck` unified transactional install/update/uninstall lifecycle for all external OSS apps
+- `hybrid` complete Rust Stage R4 100%, add Inc. 5 cutover drill, iOS PWA & runbook
+- `hybrid` complete Inc. 4 100%, add Inc. 5 cutover/bench harness, Rust R3G/R4 native FS, and R1 desktop profiles
+- `hybrid` complete Inc. 2 onboarding, Inc. 4F deep parity, Rust R4 native endpoints, and R1 Tauri v2 scaffold
+- `hybrid` complete 33/33 Svelte slices + LazyModals and Rust Stage R3F + R4 fs_jail
+- `hybrid` land Increment 4D (27/33 slices, 10/10 AppShell features, 5 chromes) and Rust R3E+R4
+- `hybrid` land Increment 4C slices, 8/10 AppShell features, and Rust Stage R3D + desktop contract
+- `hybrid` land Increment 4B lazy slices, shell features, and Rust Stage R3C
+- `hybrid` land Increment 4A slices and Rust Stage R3B POST SSE
+- `hybrid` complete Increment 3B (Terminal SSE, Files mutations, Service Center) and Rust SSE proxy
+- `hybrid` complete Rust Stage R2B (split-origin, MCP, WS tunnel) and Svelte Inc. 3A (windows, Files, Processes)
+- `hybrid` implement Increment 2A auth/devices in Svelte and Stage R2A CSRF/proxy in Rust shell
+
+**Fixed**
+
+- `e2e` isolate release fixture from host systemd and HOME
+- `media,rust,svelte` readable full-width Before/After chart & GIF, real Rust disk/net metrics, and Impeccable polish
+- `security` stop the Semgrep bash parser from failing the SAST gate
+- `gate,update,docs` hermetic managed-app E2E isolation, resilient push/update UX, and noncommercial license polish
+- `security` remove Scorecard-flagged write permissions workflow and allowlist RFC 6455 test key
 - `e2e` isolate release fixture from host Docker and widen the n8n journey timeout
 - `managed-apps` annotate operator-supplied fs paths so the build trace stays static
+
+**Docs**
+
+- `readme` add live demo domain links and Svelte 5 + Bun + Rust Shell benchmark GIF/WebP proof
 
 **Chores**
 
@@ -20,19 +975,25 @@ this is the *what*, and it is what Settings → Account → About shows as “Wh
 **Added**
 
 - `n8n,app-store` add n8n managed app, local host discovery, and low-code remote/SSH connect (#344)
-- `rust-shell` add Stage R0 hybrid static host, Svelte shell bridge, and updated plan (#345)
+- `rust-shell` add Stage R0 hybrid static host, Svelte shell bridge, and updated plan
 - `modular` add change-aware gates, modular feature packages, and … (#342)
 - `managed-apps` fix Orca audit findings and add T3 Code managed app (#340)
 - `assistant` upgrade AI chat UX with rich markdown, reasoning streams, retry/edit, and smart autoscroll (#339)
 
 **Fixed**
 
+- `ci` classify Rust smoke env overrides in env-example contract and keep README under 120 lines
+- `gates` skip isolated frontend/svelte tests from root vitest target list
 - `t3` forward T3 app cookies on WebSocket upgrades, protocol header, and auto-pairing (#343)
 - `n8n` dedicated single-bar iframe workspace, N8N_PUBLIC_URL support, and portability guard (#341)
 
 **Docs**
 
 - `modular` sync agent rules, guides, and changelog for modular gates and feature contracts
+
+**CI**
+
+- `changelog` repair main's changelog after a UI merge, not only via ship
 
 ## 2026-11-20
 
@@ -618,705 +1579,3 @@ this is the *what*, and it is what Settings → Account → About shows as “Wh
 **Faster**
 
 - `appshell` memoise chat rows and show human tool identity
-
-## 2026-10-14
-
-**Added**
-
-- `tenancy` owner-only enrollment CLI for tenant bindings
-
-**Fixed**
-
-- `cli` repair provider picker and make models add scriptable
-- `config` keep tenant config path traceable by Turbopack
-
-## 2026-10-13
-
-**Added**
-
-- `config` per-tenant credential store under OS_MULTIUSER_ROOT
-
-**Tests**
-
-- `e2e` right-click the desktop from its measured box
-- `e2e` scope workflow directory assertions to the panel
-
-## 2026-10-12
-
-**Added**
-
-- `channels` start an Agent group from a bound Telegram group
-- `agent-group` multi-agent discussion groups over Hermes profiles
-
-**Fixed**
-
-- `agent-group` spawn hermes by name to keep build tracing static
-
-## 2026-10-10
-
-**Added**
-
-- `vault` read agent knowledge natively in MSO
-
-**Fixed**
-
-- `security` preserve worker grants and bound file reads
-- `mcp` retain scanner limits and document mailbox parity
-- `security` close credential sinks and revoke pending sessions
-- `mcp` preserve managed configuration behind credential guards
-- `security` bind receipts to authority and pin browser artifacts
-- `security` keep connected app bootstrap code static
-- `security` protect public admission and OAuth registration trust
-
-**Faster**
-
-- `vault` bound unfinished Markdown link matching
-
-**Tests**
-
-- `security` keep raw stream fixture fully parseable
-- `e2e` scope MCP refresh to its tab panel
-- `managed-apps` wait for durable job finalization before cleanup
-- `workflows` complete waited receipt fixture schema
-- `oauth` receive consent callbacks outside the shell
-- `security` exercise webhook admission with explicit proxy trust
-- `auth` isolate default proxy policy from host configuration
-
-**Other**
-
-- `mcp` keep local agent tools within architecture limit
-
-## 2026-10-09
-
-**Added**
-
-- `apps` reuse MSO sessions for private connected apps
-- `agent-vault` isolate repository progress in private Obsidian vaults
-
-**Fixed**
-
-- `security` close rescan authorization and isolation gaps
-- `agent-vault` reuse shared styles within the shell bundle budget
-- `security` pin bounded MCP store reads to one descriptor
-- `oauth` keep registered consent within narrow viewports
-- `security` enforce live delegated grants and bound provider and OAuth state
-- `security` close remaining repository scan trust boundaries
-
-**Tests**
-
-- `security` assert oversized admission before body transfer
-- `security` preserve regressions without synthetic scanner matches
-- `security` exercise managed app authorization on its actual host
-- `workflow` pin grant fixture time during revocation checks
-- `security` run app cookie proof in the browser release lane
-
-**Docs**
-
-- `security` document legacy cookie cleanup configuration
-
-## 2026-10-08
-
-**Fixed**
-
-- `macos` align window title and control edges
-- `appshell` inherit macOS menu colors without extra CSS
-- `appshell` align macOS menu symbol colors
-- `macos` unify shared menu glass material
-- `macos` unify shared menu typography with Figma reference
-- `fs` cap the complete enumeration response
-- `security` revalidate durable authority and bound follow-up scan paths
-- `heartbeat` preserve relative env paths in cron
-- `ux` reuse existing loading and glass styles within the shell budget
-- `heartbeat` use parseable multiline shell case statements
-- `ux` stack install notice above the update badge without overlap
-- `build` keep guarded host runtime paths out of asset tracing
-- `security` close resource and launcher gaps and repair gates
-- `security` inspect ZIP output through pinned descriptor
-- `ci` close gateway typing and audit file races
-- `security` pin NodeSource bootstrap bytes
-- `security` bound managed-app backup retention
-- `security` bound audit growth and tail reads
-- `security` bind gateway tunnels to proven local runtime
-- `ux` Spotlight contrast, cold-load splash, and safe P2 polish
-- `security` fail closed on mutable managed-app updates
-- `security` keep OpenClaw provider keys out of argv
-- `security` serialize managed-app lifecycle cross-process
-- `security` bound archive generation resources
-- `security` serialize bounded image imports
-- `security` require exec for A2A loopback discovery
-- `security` isolate PAT principals and revoke refresh replay
-- `ci` clear typecheck, OSV, and reviewed history gates
-- `security` require authenticated workflow webhooks
-- `security` block delegated writes to control plane
-
-**Changed**
-
-- `macos` centralize shared chrome geometry and typography
-- `security` keep authority fixes within architecture line limits
-
-**Tests**
-
-- `macos` measure menu width after opening animation
-- `security` distinguish synthetic A2A redaction fixture
-- `security` verify production sockets and preserve bounded project scans
-- `lock` wait for the privacy curtain keyboard listener before unlocking
-
-## 2026-10-07
-
-**Fixed**
-
-- `security` bound public ingress bodies
-- `security` enforce live workflow authority
-- `security` harden credential and A2A boundaries
-
-**Docs**
-
-- `security` record scan hardening boundaries
-
-## 2026-10-06
-
-**Added**
-
-- `runtime` add opt-in cron heartbeat for fallback recovery
-- integrate verified MSO shell and tenant changes
-
-**Fixed**
-
-- `deps` update sharp override for librsvg security patch
-- `deps` update source-map-js to patched 1.2.2
-- `agent` preserve overlapping standby wakeups
-
-**Tests**
-
-- `e2e` wait for deferred lock keyboard listener
-
-**Docs**
-
-- reconcile reviewed 9Router app-host proposal
-
-## 2026-10-05
-
-**CI**
-
-- preserve strict audit and require native audit and shell journeys
-
-## 2026-10-04
-
-**Added**
-
-- `appearance` refresh default light and dark wallpapers
-
-**Fixed**
-
-- `appearance` version immutable default wallpaper URLs
-- `appearance` refine default 27 desktop wallpapers
-- `security` clear unfixed dependency and Semgrep audit gates
-
-## 2026-10-02
-
-**Fixed**
-
-- `alfa` preserve provider configuration and verify inference
-
-## 2026-09-30
-
-**Added**
-
-- `settings` surface MSO updates in footer
-- `assistant` show explicit run state and scoped approvals
-
-**Fixed**
-
-- `security` validate trace metadata and use atomic file descriptors
-- `security` bound code-scanning filesystem paths and CLI test execution
-- `organization` memoize focused groups and retain group search
-- `deps` update brace-expansion within supported major lines
-- `reconciliation` close combined environment and fixture contracts
-
-**Changed**
-
-- `local-agent` keep lifecycle initialization within source gate
-- `alfa` extract dated transcript within source size gate
-
-**Tests**
-
-- `security` isolate count and identity scans from elapsed deadlines
-- `store` align standalone assertions with page readiness budget
-
-**Docs**
-
-- `progress` record verified reconciliation takeover
-
-## 2026-09-29
-
-**Added**
-
-- `a2a` add provider-neutral workflow trace skill
-
-## 2026-09-28
-
-**Added**
-
-- `app-store` read bounded MANEF catalog metadata
-- `host` begin native platform runtime adapters
-- `store` import portable connected app manifests
-
-**Tests**
-
-- `host` exercise native macOS and Windows candidate build
-- `projects` isolate count and deadline continuation budgets
-
-## 2026-09-27
-
-**Added**
-
-- `shell` persist and embed external app connections
-- `managed-apps` preflight install backend on host
-- `jev` persist reusable session capsules
-- `settings` nest version and updates under About
-
-**Fixed**
-
-- `settings` keep action labels readable on dark cards
-- `install` preserve portable host commits and validate WSL2
-- `jev` validate decision release contract
-- `jev` open responsive session details in release journey
-- `settings` align MCP release journey with breadcrumbs
-- `settings` scroll MCP pages without reading a ref during render
-
-**Docs**
-
-- `features` define modular external feature contract
-- `release` record Windows taskbar fidelity
-
-## 2026-09-26
-
-**Added**
-
-- `jev` productionize decision plane
-- `settings` add an Account section for profile, password, devices, and about
-- `jev` add policy-bound MCP actions
-- `workflows` isolate source-changing agents
-- `agent` recover interrupted sessions automatically
-- connect OpenRouter for JEV without switching model
-- route JEV through OpenRouter and preserve sessions
-- `integrations` clarify DOKU credential fields
-- `memory` expose backup history and checksum-bound verification receipts
-
-**Fixed**
-
-- `jev` close release contract gaps
-- `auth` rebuild the account profile before writing it
-- `windows` match native taskbar proportions
-- `worktrees` keep runtime paths out of build tracing
-- `memory` keep runtime backup paths out of build tracing
-- `tests` make recovery fixtures portable
-- `workflows` close source isolation bypasses
-- `config` document agent worktree root
-- tolerate bounded session name contention
-
-**Changed**
-
-- `mcp` preserve architecture line ratchet
-
-**Tests**
-
-- `memory` isolate backup panel accessibility and preserve failure evidence
-
-**Docs**
-
-- refresh changelog for Windows taskbar fidelity
-- `launch` focus demo on one verifiable agent journey
-- `launch` define measurable MSO readiness contract
-
-## 2026-09-25
-
-**Added**
-
-- `memory` preserve session sources and expose owner second brain
-- `integrations` add native Google OAuth and read-only APIs
-
-**Fixed**
-
-- `memory` exclude guarded runtime backup paths from build tracing
-- `integrations` expose native Google through MCP schemas
-
-**Docs**
-
-- `integrations` finalize native Google MCP verification
-- `integrations` record native Google verification
-
-**Other**
-
-- `memory` preserve non-destructive backup worker checkpoint
-- `memory` preserve bounded discovery worker checkpoint
-
-## 2026-09-24
-
-**Added**
-
-- `memory-graph` add an owner knowledge graph
-- `integrations` add JEV variables and AI providers tab
-- `workflows` add Jev flow optimizer
-
-**Changed**
-
-- `workflows` remove optimizer type cycle
-
-**Docs**
-
-- `integrations` record release verification
-
-**Chores**
-
-- `workflows` finalize Jev flow optimizer release
-
-## 2026-09-23
-
-**Added**
-
-- `mcp` add personal access tokens and auto-session fallback
-
-**Fixed**
-
-- `security` pin Termux guest installer payload
-- `architecture` keep Dokploy adapter within ratchet
-- `dokploy` sync public Docker build args
-- `security` restore federation gate checks
-- `dns` support wildcard staging hosts
-- `termux` pin guest bootstrap and align platform contracts
-- `ci` keep PAT scope case parseable by strict Semgrep
-
-**Tests**
-
-- `channels` avoid secret-like Discord fixture
-- `termux` avoid check then read race in launcher fixture
-
-**Docs**
-
-- `mcp` record restored PAT quality gates
-- `termux` record PRoot isolation and verification
-
-**Other**
-
-- `channels` allowlist synthetic Discord fixtures
-
-## 2026-09-22
-
-**Added**
-
-- `channels` add Telegram and Discord channels
-- `federation` bridge Batonly to MSO and SI-Coder
-- `workflows` split n8n and improve org automation ux
-
-**Fixed**
-
-- `cli` cover federation status and PAT creation
-- `termux` make partial installs resumable on low memory
-- `mcp` restore main quality gates
-- `termux` replace legacy launcher symlink safely
-- `termux` isolate Linux runtime inside PRoot
-- `mcp` publish modern cache hints
-- `workflows` reopen details on node selection
-- `mcp` normalize widget resource discovery
-
-**Changed**
-
-- `graph` establish shared flow foundation
-- `ui` reduce organization and workflow chrome
-
-**Tests**
-
-- `workflows` update details selection contract
-
-## 2026-09-21
-
-**Added**
-
-- `workflows` refine builder and organization focus UX
-
-**Fixed**
-
-- `mcp` negotiate native app ui
-
-## 2026-09-20
-
-**Added**
-
-- `workflows` add bounded repeat-until loops
-- `agent` add durable local-agent standby
-
-**Fixed**
-
-- `alfa` restore mobile text selection and copy
-- `mcp` add native UI host probe
-- `chatgpt` stage portable OpenAI plugin package
-- `memory` keep large typed projections mutable
-
-## 2026-09-19
-
-**Added**
-
-- `memory` close self-improvement loop
-- `cognitive` add bounded replay and candidate reuse
-- `install` add detailed platform tabs
-- `mcp` encode agent bootstrap and capability-parity map
-
-**Fixed**
-
-- `integrations` classify resend scope-limited doctor safely
-- `browser` stop Camoufox session cleanly
-- `plugin` distinguish staging from ChatGPT app install
-- `memory` persist workflow and organization actions
-- `browser` settle Camoufox viewer auth before reload
-- `browser` keep Camoufox viewer transport clean
-- `plugin` bind ChatGPT app by stable app id only
-- `cli` keep candidate command parser strict
-- `plugin` keep OpenAI app binding private per install
-- `security` keep remote-authority test shell path trusted
-- `security` keep installer sources strict-semgrep parseable
-- `browser` reload viewer after ticket exchange
-- `mcp` harden native UI and plugin bindings
-- `ai` separate provider connect from selection
-- `security` bind Convex snapshot path identity
-- `browser` derive isolated Camoufox viewer origin
-- `browser` probe cache-isolated Camoufox path
-- `security` pin Convex snapshot import bytes
-- `security` keep macOS installer fully parseable
-- `mcp` keep architecture ratchet and bootstrap tests green
-- `browser` route Camoufox websocket through viewer namespace
-- `browser` isolate Camoufox viewer cache
-
-**Changed**
-
-- `security` isolate Convex snapshot staging
-
-**Tests**
-
-- `browser` keep viewer reload regression within architecture ratchet
-- `security` keep snapshot regression descriptor-only
-
-**Chores**
-
-- `mcp` advance graph toolset signature
-
-## 2026-09-18
-
-**Added**
-
-- `install` add cross-platform host adapters
-- `integrations` add safe Convex Cloud deploy runner
-- `ci` add independent exact-SHA verification runner
-- `workflows` add reviewed external editor tabs
-- `graph` add selected custom nodes and readable connection routing
-- `organization` add internal project flows with callable CRUD
-
-**Fixed**
-
-- `browser` isolate sibling Camoufox viewer auth
-- `integrations` allow Convex snapshot imports
-- `security` cover reviewed static asset variants
-- `review` preserve session and surface store invariants
-- `security` validate cache exceptions from raw report
-- `security` scope passive cache review by path
-- `auth` permanently revoke retired cookie sessions
-- `workflows` preserve explicit empty sandbox
-- `security` review cache-only passive signal
-- `graph` close routing and compact focus review
-- `auth` bind sessions to cookie scope
-- `workflows` remount editors when sandbox policy changes
-- `workflows` retain approved shared surface placements
-- `browser` keep Camoufox automation on demand
-- `workflows` isolate external editors from cockpit session cookies
-- `ci` preserve repository-owned local gate environment
-- `graph` reconcile controlled selection and preserve routing groundwork
-- `workflows` keep runtime registry out of deployment tracing
-- `security` apply existing ZAP informational policy explicitly
-- `security` require executed passive scan evidence
-- `security` restore native dependency update cooldown
-- `browser` retain private viewer connectivity without server access
-- `release` align Node support and read-only browser reconnects
-- `extensions` lock project controls until initial inspection
-- `browser` diagnose secure viewer failures without losing power state
-
-**Tests**
-
-- `security` track reviewed cache signal
-- `browser` make viewer fixtures independent of host configuration
-- `security` inspect organization fixture through one descriptor
-
-**Docs**
-
-- `progress` preserve merged release order
-- `ci` document independent runner state directory
-- `security` document the hosted passive scan target
-
-## 2026-09-17
-
-**Added**
-
-- `workflows` add exact session artifact history
-- `store` unify VPS MCP and skills installation with dynamic host harness
-
-**Fixed**
-
-- `ci` reconcile dependency updates as matched toolchains
-- `security` retain cooldown for native dependency updates
-- `installer` lock isolated native build tool dependencies
-- `proxy` finish portable managed-app loopback relay
-- `workflows` pin private storage reads and atomic writes
-- `ci` preserve strict scanner coverage on hosted release
-- `forge` make sandbox bootstrap portable on hosted Linux
-- `integrations` preserve implicit direct connection compatibility
-- `doctor` respect no-systemd and remote runtimes
-- `workflows` harden reconciled artifact history reads
-- `integrations` prefer GitHub OAuth
-- `hosted` restore updates and Hermes runtime
-- `update` recover no-systemd container installs
-- `installer` build node-pty reliably on Codespaces
-- `managed-apps` support Hermes without systemd
-
-**Faster**
-
-- `workflows` keep runtime artifacts out of build tracing
-- `shell` defer optional surfaces and bound cold-load bundles
-
-**Changed**
-
-- `gateway` isolate provider adapter boundary
-- `gateway` make lifecycle provider agnostic
-
-**Tests**
-
-- `security` drain lock contenders before fixture cleanup
-- `gateway` reap lock holder fixtures without orphan processes
-- `workflows` stabilize repeated artifact inspection journeys
-
-**Docs**
-
-- `comparison` refresh product audit
-
-**Chores**
-
-- `release` bump app version to 0.2.18
-- `release` bump app version to 0.2.17
-
-## 2026-09-16
-
-**Added**
-
-- `workflows` close session self-improvement loop
-- `mcp` add compact ChatGPT list surface
-- `plugins` add structured OpenAI skill contracts
-- `workflows` stabilize semantic action references
-- `workflows` add semantic session flows
-- `workflows` visualize agent sessions
-- `ai` add dynamic free provider discovery
-- `workflows` maximize script and search automation
-
-**Fixed**
-
-- `plugin` support optional connector bindings
-- `workflows` keep session nodes clear on compact canvas
-- `workflows` dismiss session inspector on handoff
-- `canvas` isolate react flow accessibility ids
-- `workflows` keep compact session nodes clickable
-
-**Changed**
-
-- `workflows` satisfy session graph release gates
-
-**Tests**
-
-- `workflows` count hidden terminal sessions during inspector
-- `workflows` expand semantic action receipt reliably
-- `workflows` target semantic action summary
-- `workflows` expand session actions before launch
-- `mcp` close mobile session windows
-- `canvas` scope graph controls per app
-- `mcp` clean workflow window after session journey
-- `mcp` restore settings after terminal handoff
-- `mcp` preserve preexisting terminal state
-- `mcp` close session terminal across shells
-- `mcp` close terminal after session graph check
-
-**Docs**
-
-- `plugin` clarify extension taxonomy
-
-## 2026-09-15
-
-**Added**
-
-- `workflows` finish edge controls and directory
-- `workflows` complete canvas runtime
-- `canvas` unify organization and workflow navigation
-- `organization` surface as first-class app
-- `organization` add agent org chart and routing
-- `workflows` complete server-native automation parity
-- `workflows` add server-native workflow graph
-
-**Fixed**
-
-- `responsive` reflow feature panes
-- `workflows` separate runtime input from graph secret guards
-- `workflows` allow inbound webhook trigger boundary
-- `workflows` honor responsive shell modal policy
-- `workflows` compact graph mcp surface
-- `workflows` complete cli and release gates
-- `mcp` expose downstream project tool results (#43)
-
-**Tests**
-
-- `mcp` register organization parity boundaries
-- `cli` include organization command module in route coverage
-
-## 2026-09-14
-
-**Added**
-
-- `integrations` simplify UI and secure credential exports
-- `mcp` add original-byte file transfer
-
-**Fixed**
-
-- `shell` place server status in native chrome
-- `integrations` use contrast-safe action tokens
-- `integrations` inherit shell design tokens
-- `integrations` align layout with Settings sidebar
-- `mcp` harden bidirectional file transfer
-- `mcp` bind ChatGPT Azure file trust to OAuth provenance
-- `mcp` make project plugins explicit opt-in installs
-- `mcp` trust verified ChatGPT Azure file host
-- `integrations` preserve strict SC bundle validation
-- `integrations` make shell embed frameable
-- `integrations` add shell app and detect SC worktrees
-- `integrations` expose native shell and managed SC project bindings
-- `mcp` fall back when project MCP discover returns -32601
-
-**Changed**
-
-- `integrations` source compact width from responsive SSOT
-
-## 2026-09-12
-
-**Added**
-
-- `mcp` unify responsive previews and recover session storage
-- `mcp` add project automation flows and dynamic MCP sessions
-
-**Fixed**
-
-- `update` report latest builds without systemd
-- `ui` theme native scrollbars across the MSO shell
-- `ui` fill MCP Page height and apply MSO branding
-- `flows` enforce canonical paths and bounded waits
-
-**Tests**
-
-- `ui` constrain simulated host message origins
-
-**Docs**
-
-- `mcp` add README quickstart and practical how-to
-- `progress` record native scrollbar verification

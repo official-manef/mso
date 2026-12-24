@@ -1,4 +1,3 @@
-import "server-only";
 import os from "node:os";
 import { appVersion, forgetAppVersion, settledAppVersion } from "./app-version";
 import { managedAppHealth } from "./health";
@@ -16,6 +15,7 @@ import { userBusEnv, userBusUnavailable } from "./user-bus";
 import type { ManagedAppAction, ManagedAppDefinition, ManagedAppId, ManagedAppLogs, ManagedAppView } from "./types";
 
 async function detect(definition: ManagedAppDefinition, strict = false): Promise<ManagedInstallation> {
+  if (process.env.MSO_MANAGED_APPS_ISOLATE === "1") return { type: "not-installed" };
   // Orca is MSO-owned state: only the exact owned USER unit plus a verified
   // install receipt counts, in a single scope. The generic path below cannot
   // prove either, so it must never run for Orca.
@@ -158,6 +158,18 @@ export async function listManagedApps(): Promise<ManagedAppView[]> {
 export async function assertManagedAppStopped(id: ManagedAppId): Promise<void> {
   if (await running(await detect(getManagedAppDefinition(id), true), true)) throw new Error("Cannot confirm app is stopped; stop all app services before backup or restore");
 }
+
+async function toggleMaintenance(id: ManagedAppId, action: "start" | "stop"): Promise<boolean> {
+  const installation = action === "stop" && id === "orca" ? await detectOwnedOrcaForStop() : await detect(getManagedAppDefinition(id));
+  if ((installation.type !== "systemd" && installation.type !== "docker") || (action === "stop" && !(await running(installation)))) return false;
+  await runLifecycle(installation, action);
+  forgetAppVersion(id);
+  if (id === "orca") invalidateOrcaIntegrityCache();
+  return true;
+}
+
+export const stopManagedAppForMaintenance = (id: ManagedAppId): Promise<boolean> => toggleMaintenance(id, "stop");
+export const startManagedAppForRecovery = (id: ManagedAppId): Promise<boolean> => toggleMaintenance(id, "start").catch(() => false);
 
 async function runLifecycle(installation: ManagedInstallation, action: "start" | "stop" | "restart"): Promise<void> {
   // Owned Orca runs as a USER unit under MSO's control. Act on exactly that unit

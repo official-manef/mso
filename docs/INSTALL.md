@@ -24,7 +24,7 @@ See [PLATFORMS.md](./PLATFORMS.md) for the exact host scope and limitations.
 - Node.js 22.12+, 24.x or 26+ inside the Linux runtime;
 - Bun for dependency installation/scripts;
 - a normal non-root runtime user;
-- enough memory/swap for a Next production build;
+- minimum machine specs (MSO Core): 1 vCPU, 512 MiB RAM (+ 1 GiB swap for build), 1 GiB free disk (2+ vCPU, 2-4 GiB RAM, 10+ GiB disk recommended with AppDeck Docker apps);
 - HTTPS through Tailscale Serve or a reverse proxy for normal non-localhost browser use;
 - CLI runtime tools `curl`, `jq`, GNU coreutils and util-linux `flock` inside the Linux runtime.
 
@@ -46,11 +46,39 @@ for a current install when available, fall back to this installer for older buil
 and finish with `mso doctor`. It should ask the user only for non-inferable choices/credentials; secrets
 belong in MSO's hidden/STDIN onboarding prompts, never CLI argv or chat transcripts.
 
-`scripts/install.sh` is the public dispatcher. On Linux it downloads and verifies
-`scripts/install-core.sh`; on macOS and Termux it downloads and verifies the matching compatibility
-bootstrap before handing off. Git Bash/MSYS/Cygwin prints the supported PowerShell/WSL2 entrypoint.
-The verified payload is downloaded completely before execution, so a truncated network stream cannot
-look like a successful install.
+`scripts/install.sh` is the public dispatcher. It installs the **pinned release** named in its
+release-pin block (`RELEASE_TAG` + `RELEASE_COMMIT`), not whatever is on `main` today. On Linux it
+downloads `scripts/install-core.sh` from that exact commit and checks it against the pinned SHA-256;
+on macOS and Termux it does the same for the matching compatibility bootstrap before handing off.
+The core then checks out `RELEASE_COMMIT`. On macOS the dispatcher stages a private launcher and
+verified core in the host home directory. Lima must mount that directory at the same path, as in
+its default template. The launcher verifies the digest again in the guest before running the core.
+A missing mount stops installation. The dispatcher ignores `MSO_INSTALL_URL` on this path. Git Bash/MSYS/Cygwin prints the supported
+PowerShell/WSL2 entrypoint. The verified payload is downloaded completely before execution, so a
+truncated network stream cannot look like a successful install.
+
+The pin block only changes when a maintainer runs `cargo run --manifest-path rust-shell/Cargo.toml
+-p mso-release -- pin vX.Y.Z` after tagging a release; CI runs `mso-release check` so the pins always
+match an annotated `vX.Y.Z` tag on `main`. To run unreleased code on purpose, pass `--ref main`
+as the first option (or set `MSO_REF=main`). Termux also supports `MSO_TERMUX_REF`.
+
+The default Linux rerun checks for an existing checkout ahead of the release before downloading.
+It preserves that checkout. Use `mso update` on a clean tracked main installation. On a detached
+release checkout, rerun the installer for the next pinned release. Use `--ref main` only if you
+intend to switch to the development channel. The core also checks ancestry under the update lock
+before switching commits and refuses dirty or diverged installs.
+
+### Download, check, run
+
+If you would rather not pipe a script into bash, download the bootstrap first, compare its SHA-256
+with the value published in the GitHub release notes for that version, then run it:
+
+```bash
+curl -fsSLo mso-install.sh https://raw.githubusercontent.com/rahmanef63/mso/main/scripts/install.sh
+sha256sum mso-install.sh   # must match "Installer bootstrap SHA-256" in the release notes
+grep -E '^RELEASE_(TAG|COMMIT)=' mso-install.sh
+bash mso-install.sh
+```
 
 The installer core:
 
@@ -60,16 +88,15 @@ The installer core:
    shell's PATH;
 3. verifies whether the invoking shell will actually resolve `mso` after the child installer
    returns, and persists an idempotent `~/.local/bin` PATH fallback for future shells;
-4. before dependency or `.next` mutation, acquires the same checkout transaction/runtime exclusion used by
+4. before dependency or build-output mutation, acquires the same checkout transaction/runtime exclusion used by
    self-update, validates every owned gateway fallback, quiesces an active service only when it belongs to
    this checkout, then quiesces gateway-owned fallback runtimes while preserving their public tunnels;
 5. installs Bun/dependencies as needed;
-6. creates private owner auth configuration when missing; a fresh `.env.local` also enables the
-   OAuth-protected MCP surface with `OS_MCP_ENABLED=1` and an `exec` consent ceiling, while an
-   existing `.env.local` is never rewritten during update;
-7. runs the production build through `node node_modules/next/dist/bin/next build`, bypassing Bun's
-   package-bin remapper; if the Next package payload itself is absent, it performs one bounded
-   `bun install --force` repair before failing;
+6. creates private owner auth configuration when missing; a fresh `.env.local` sets
+   `NODE_ENV=production` and keeps MCP disabled by default (`OS_MCP_ENABLED=0`, `OS_MCP_MAX_SCOPE=read`)
+   until explicitly opted in, while an existing `.env.local` is never rewritten during update;
+7. builds the Svelte 5 static bundle (`frontend/svelte/build`) and optional Rust shell host (`mso-shell-host`)
+   via `scripts/build-safe.sh`;
 8. installs the `mso.service` system unit only when systemd is really PID 1 (not merely when a
    `systemctl` executable exists);
 9. enables the owner's lingering user manager needed by self-update/managed-app user units;
@@ -80,7 +107,7 @@ Useful flags:
 
 ```text
 --dir PATH       installation directory
---ref REF        branch/tag/ref (default main)
+--ref REF        branch/tag/ref (default: the pinned release commit)
 --port N         app port (default 4005)
 --bind ADDR      listen address (default 127.0.0.1)
 --no-service     build without installing the system unit
@@ -102,7 +129,7 @@ avoid them unless you are deliberately changing those boundaries.
 
 ### Upgrading an older MSO install
 
-Modern installations update through **Settings → Update MSO** or `mso update`. Releases from before those
+Installations on branch `main` update through **Settings → Update MSO** or `mso update`. Releases from before those
 surfaces existed cannot invoke an updater they do not have. For those installations, re-run the current
 one-line installer exactly as if installing fresh. Before choosing `$HOME/mso`, it reads the active
 `mso.service` WorkingDirectory and upgrades that checkout in place. Existing `.env.local` credentials and
@@ -110,7 +137,10 @@ one-line installer exactly as if installing fresh. Before choosing `$HOME/mso`, 
 
 If the old install has no systemd service, pass its known checkout explicitly with `--dir PATH` (or
 `MSO_DIR`). The installer refuses an uncommitted checkout or unsafe concurrent update rather than
-resetting local work. After the bridge upgrade, normal future maintenance is simply:
+resetting local work. After the bridge upgrade, the next step depends on the checkout.
+A default install stays on the exact pinned release, a detached Git checkout, and `mso update`
+refuses there with "software updates require the checkout to be on main". Re-run the installer to
+get the next release. A checkout that was on `main` stays on `main` and uses:
 
 ```bash
 mso update status
@@ -137,7 +167,7 @@ mso onboard
 
 It first approves the **local CLI device** as Owner in the device allowlist (a process already running
 as the owning Unix account has equivalent host authority). On a loopback install it then verifies the
-MSO `/api/health` contract; when WSL has no active system service it can start the already-built Next
+MSO `/api/health` contract; when WSL has no active system service it can start the already-built
 production runtime itself, still bound to loopback, before proving the authenticated session. A dead
 runtime is reported as a runtime problem — it is not misreported as a device-approval failure. API keys are read with terminal echo
 disabled and posted from stdin; they are not placed in the CLI/curl argv.
@@ -226,9 +256,7 @@ directory, use the exact PATH command it prints for that shell; the profile chan
 persisted for future shells.
 
 If Bun 1.3.x reports `could not open bin metadata file` / `Bun failed to remap this bin`, that
-is a package-bin metadata failure rather than evidence that the installed Next package is absent.
-The supported installer does not use `bun run build` for the production build anymore: it invokes
-Next's Node entrypoint directly. The CLI has already been installed at that point, so even an
+is a package-bin metadata failure in an old Bun version. MSO needs Bun >=1.4.2. The CLI has already been installed at that point, so even an
 unrelated build failure leaves `mso -h` available and the installer still exits non-zero with the
 failed phase. Re-running the same one-liner is the supported recovery path.
 
@@ -268,17 +296,17 @@ in `security/gateway-artifacts.env`, then creates an outbound Quick Tunnel to `1
 never changes the application bind to `0.0.0.0`. The tool cache is user-local and the tunnel is run
 with Cloudflare auto-update disabled. The tunnel process also receives a scrubbed environment rather
 than inheriting MSO login/session/BYOK secrets from the application shell. If systemd is unavailable (common on WSL), it may start the
-already-built Next production runtime itself, still on `127.0.0.1`, and records whether that process
-is gateway-owned. `gateway stop` terminates only recorded identities: Cloudflared is matched by PID/start-time/executable/exact argv, while the Next fallback uses PID/start-time/Node executable plus a random runtime-instance nonce echoed by `/api/health` so Next's mutable process title cannot confuse ownership. After TERM/SIGKILL, MSO re-verifies that the exact recorded process identity disappeared before deleting lifecycle state; an unverified survivor leaves state intact and the stop fails closed. User-facing `gateway stop` also takes the checkout update transaction lock before the gateway lifecycle lock, so an in-flight update/installer must finish its runtime restore first; the operator's later stop is therefore final instead of being undone by stale restore inventory. Internal updater `runtime-stop` deliberately does not reacquire that transaction lock. Private state and logs are owner-only and scoped by the canonical checkout plus selected loopback
+already-built production runtime itself, still on `127.0.0.1`, and records whether that process
+is gateway-owned. `gateway stop` terminates only recorded identities: Cloudflared is matched by PID/start-time/executable/exact argv, while the local fallback uses PID/start-time/Node or Bun executable plus a random runtime-instance nonce echoed by `/api/health` so mutable process titles cannot confuse ownership. After TERM/SIGKILL, MSO re-verifies that the exact recorded process identity disappeared before deleting lifecycle state; an unverified survivor leaves state intact and the stop fails closed. User-facing `gateway stop` also takes the checkout update transaction lock before the gateway lifecycle lock, so an in-flight update/installer must finish its runtime restore first; the operator's later stop is therefore final instead of being undone by stale restore inventory. Internal updater `runtime-stop` deliberately does not reacquire that transaction lock. Private state and logs are owner-only and scoped by the canonical checkout plus selected loopback
 origin. When a fallback is launched through a custom `mso --env /path/file web`, state stores only the
 validated env-file identity (canonical path, device and inode), never its secret contents. Update/installer
 restore revalidates that same owner/private non-symlink file and identity before sourcing it; a replacement
 or moved file fails closed while restore intent remains persisted instead of silently switching to
-`.env.local`. The fallback Next process uses the same held-child release handshake as Cloudflared, so neither
+`.env.local`. The fallback runtime process uses the same held-child release handshake as Cloudflared, so neither
 child may execute before the parent records PID + kernel start-ticks. Gateway/update lifecycle
 transactions use kernel `flock`, which is released automatically when a process exits instead of
 trying to reclaim stale lock directories. A second checkout-wide shared/exclusive runtime lock blocks
-`mso web`/`gateway start` while an offline update is mutating `.next`; the updater releases that
+`mso web`/`gateway start` while an offline update is mutating the production build (`frontend/svelte/build` / Rust Shell); the updater releases that
 exclusive lock only after the build tree and deployment receipt are stable, then restores the runtime.
 If a tunnel is still alive but its local runtime died, `mso gateway start` reconciles/restarts the
 runtime, preserves the existing tunnel identity, and re-verifies the public endpoint before reporting
@@ -354,6 +382,15 @@ and client IP headers consistently. Set `OS_PUBLIC_ORIGIN=https://mso.example.co
 reverse proxy is the stable public origin; MCP discovery and managed-app CSP use it as
 deployment-owned authority.
 
+Also set `OS_TRUSTED_PROXY_HOPS` in `.env.local` and restart MSO. It is the number of proxies in
+front of MSO that you control and that append to `X-Forwarded-For`: `1` for one proxy or tunnel,
+`2` for Cloudflare in front of nginx.
+
+- Unset or `0`: MSO ignores the header, so all public visitors share one login limit. A stranger
+  who guesses passwords can lock you out.
+- Too high: MSO trusts an address that the visitor can forge, and the limit stops working.
+- Any value above `0` is safe only when nobody can reach the app port without passing the proxies.
+
 Do not bind `0.0.0.0` merely because a reverse proxy exists. Bind wider only when the host
 firewall/network design explicitly requires it.
 
@@ -409,11 +446,12 @@ OS_FS_READ_ROOTS=/path/to/project:~/projects
 OS_FS_WRITE_ROOTS=~:~/projects
 ```
 
-`OS_FS_READ_ROOTS=/` permits broad **read** browsing subject to the process user's Unix
-permissions, but write roots should stay narrow. The credential denylist still blocks MSO's
-private state, `.env*`, SSH/GPG, Terraform/PyPI/Poetry/doctl/Azure and browser credential
-stores. Raw project `.mcp.json`, `.npmrc`, `.pypirc` and `.netrc` are denied; use the redacted
-MCP integration inventory for project connection metadata.
+Avoid setting `OS_FS_READ_ROOTS=/`: pointing read roots at `/` exposes host system trees such as
+`/proc/self/environ` (subject to the process user's Unix permissions). Keep both read and write
+roots scoped to specific directories (for example `/path/to/project:~/projects`). The credential
+denylist still blocks MSO's private state, `.env*`, SSH/GPG, Terraform/PyPI/Poetry/doctl/Azure and
+browser credential stores. Raw project `.mcp.json`, `.npmrc`, `.pypirc` and `.netrc` are denied;
+use the redacted MCP integration inventory for project connection metadata.
 
 ## 5. Service model
 
@@ -484,12 +522,10 @@ powers it on only when needed.
 
 The noVNC document is never served on the cockpit origin and does not need the cockpit
 Domain cookie. MSO gives an authenticated Operator/Owner a short-lived viewer ticket; the
-separate viewer host exchanges it for a host-only HttpOnly cookie before noVNC loads. When
-`OS_SESSION_COOKIE_DOMAIN=mso.example.com`, the safe default is `camoufox.example.com`; with a
-host-only cockpit at `mso.example.com`, the same sibling is derived from `OS_PUBLIC_ORIGIN`.
+separate viewer host exchanges it for a host-only HttpOnly cookie before noVNC loads. For a
+cockpit at `mso.example.com`, the viewer host `camoufox.example.com` is derived from `OS_PUBLIC_ORIGIN`.
 Provision DNS/TLS for that host, or set `CAMOUFOX_VIEWER_ORIGIN` to another isolated HTTPS
-origin. A broad two-label Domain cookie has no safely inferable sibling and therefore requires
-an explicit isolated viewer origin. Keep `CAMOUFOX_NOVNC_URL` loopback-only. The historical
+origin. Keep `CAMOUFOX_NOVNC_URL` loopback-only. The historical
 `/camoufox-vnc/*` route intentionally returns 404; the viewer gate never forwards cockpit
 cookies or authorization to noVNC.
 
@@ -549,19 +585,19 @@ explicit request for system installation/hooks.
 
 ## 9. MCP / ChatGPT custom app
 
-Fresh installs enable the OAuth-protected MCP surface and permit consent up to `exec`:
+Fresh installs keep MCP disabled by default and cap scope at `read`:
 
 ```dotenv
-OS_MCP_ENABLED=1
-OS_MCP_MAX_SCOPE=exec   # lower to write/read when full host execution is not required
+OS_MCP_ENABLED=0
+OS_MCP_MAX_SCOPE=read   # raise to write or exec only when explicitly required
 ```
 
-This does not create an open endpoint: `/mcp` and OAuth discovery are live, but operational calls
-still require OAuth consent and a bearer. The advertised scopes are `read`, `write`, `exec`, and
-`offline_access`. **Security default change:** compromise of an `exec` bearer permits remote command
-execution as the MSO service user. Existing installs keep their current `.env.local` unchanged on
-update, so administrators who previously disabled or capped MCP remain opted down until they choose
-otherwise.
+To opt in to the OAuth-protected MCP surface (`/mcp` and OAuth discovery), set `OS_MCP_ENABLED=1`
+in `.env.local` and raise `OS_MCP_MAX_SCOPE` only as high as needed (`read`, `write`, or `exec`).
+Operational calls still require OAuth consent (which preselects `read` by default) and a bearer.
+The advertised scopes are `read`, `write`, `exec`, and `offline_access`. **Security warning:**
+compromise of an `exec` bearer permits remote command execution as the MSO service user. Existing
+installs keep their current `.env.local` unchanged on update.
 
 Use `docs/CHATGPT-PLUGIN.md` for ChatGPT setup and diagrams, and `docs/MCP.md` for the complete
 protocol/security model. After changing `OS_MCP_MAX_SCOPE`, rebuild/restart the runtime and repeat the
@@ -588,22 +624,25 @@ split-origin embedding, configure:
 
 ```dotenv
 NEXT_PUBLIC_MANAGED_APP_HOST_TEMPLATE={id}.mso.example.com
-OS_SESSION_COOKIE_DOMAIN=.mso.example.com
 OS_PUBLIC_ORIGIN=https://mso.example.com
 ```
 
 Provision DNS/TLS only for explicit hostnames you intend to embed (`hermes`, `openclaw`,
-and optionally `9router`) and sign out/in after changing the cookie domain. These records
+and optionally `9router`). `OS_SESSION_COOKIE_DOMAIN` is obsolete: the session cookie is always
+host-only, and each app host gets its own ticket. These records
 are optional and are not created by managed-app install. There is no supported same-origin
 iframe fallback. See `docs/MANAGED-APPS.md` and `docs/9ROUTER-INTEGRATION.md`.
 
 ## 11. Public demo mode
 
-A public showcase must be a separate checkout/service built with:
+The public mock-only showcase is hosted at [https://manef.dev/mso/demo](https://manef.dev/mso/demo) (responsive Desktop/Tablet/Phone preview frame) and [https://mso.manef.dev/](https://mso.manef.dev/) (full standalone demo workspace). Any self-hosted public showcase must be a separate checkout/service. It needs both flags:
 
 ```bash
-NEXT_PUBLIC_OS_DEMO=1 bun run build
+MSO_DEMO_MODE=1 bun run build            # interface with synthetic data and no login
+NEXT_PUBLIC_OS_DEMO=1 bun run start      # server in demo mode
 ```
+
+To look at the interface on your own machine, `MSO_DEMO_MODE=1 bun run dev` is enough.
 
 Demo mode is mock-only: no normal owner auth, no live host API, no real PTY/exec, no MCP and
 no API-key storage. Do not toggle demo mode in the production owner checkout.
@@ -612,7 +651,9 @@ no API-key storage. Do not toggle demo mode in the production owner checkout.
 
 ### Operator update
 
-Use Settings → Update MSO or:
+A default install is a detached release checkout. Update it by running the installer again;
+`mso update` refuses there. To follow `main` instead, run the installer once with `--ref main`.
+Everything below is for a checkout on branch `main`. Use Settings → Update MSO or:
 
 ```bash
 mso update status     # fetch + show incoming commits and labeled CLI/build identity
@@ -669,7 +710,7 @@ The updater verifies the incoming checkout/build before replacing the service. R
 that invoked `mso update`; a secondary clone is never allowed to restart an unrelated live service.
 The updater then runs outside that service cgroup so it survives the restart. With no active
 service (including WSL without systemd), it performs the clean fast-forward/dependency/verify/build
-path locally. Before an offline build mutates dependencies or `.next`, MSO also verifies the selected
+path locally. Before an offline build mutates dependencies or build artifacts (`frontend/svelte/build`), MSO also verifies the selected
 loopback origin is either down or represented by gateway-owned lifecycle state; a manually started or
 otherwise unowned healthy MSO runtime is refused and must be stopped first. The service-active
 quiesce path additionally treats a healthy listener that is *proven* to be this checkout's own active
@@ -690,6 +731,11 @@ service is active and source is already current, the notice/status path performs
 cannot be proven. The offline updater itself remains API-independent. A successful service finalizer
 log ends with `UPDATE OK`.
 
+For hybrid installations, verify the native host separately. The Bun build SHA
+and `mso doctor` reachability check do not identify the executable serving
+`/mcp`. See [Check the running Rust host](./TROUBLESHOOTING.md#check-the-running-rust-host)
+before declaring a connector repaired.
+
 If the installed source is correct but the production build tree is inconsistent, use:
 
 ```bash
@@ -700,7 +746,7 @@ mso update --rebuild
 outer checkout runtime lifecycle as self-update: verify the service belongs to this checkout, hold the
 exclusive mutation boundary, quiesce every owned fallback runtime, rebuild/restart the service, then
 restore those fallbacks. `mso service start` and `mso service restart` take the shared side of that same
-checkout lock and refuse while an offline update/deploy is mutating `.next`; they also refuse when the
+checkout lock and refuse while an offline update/deploy is mutating the production build; they also refuse when the
 installed service belongs to another checkout.
 
 ### No-systemd and hosted workspaces
@@ -743,7 +789,7 @@ A Git push by itself is **not** a production deployment.
 ## 13. Rollback
 
 Prefer an explicit known-good Git commit and the same verified rebuild/update machinery,
-not ad-hoc partial `.next` changes. Keep the old running process alive if the candidate
+not ad-hoc partial build-tree changes. Keep the old running process alive if the candidate
 build itself fails.
 
 For a live chunk mismatch after the source ref is already correct, `mso update --rebuild`
@@ -800,4 +846,4 @@ After install/update:
 
 ## Reset and clean uninstall
 
-Use `mso reset` or `mso uninstall` for local, preview-first maintenance. Optional `--scope all`, `--purge` and `--remove-code` have distinct scopes and need an exact-plan confirmation. Read [maintenance and recovery](./MAINTENANCE.md) before applying. The legacy installer `--uninstall` keeps code and state; it is not a full purge. Bun >=1.2.15 is required for native dependency auditing.
+Use `mso reset` or `mso uninstall` for local, preview-first maintenance. Optional `--scope all`, `--purge` and `--remove-code` have distinct scopes and need an exact-plan confirmation. Read [maintenance and recovery](./MAINTENANCE.md) before applying. The legacy installer `--uninstall` keeps code and state; it is not a full purge. Bun >=1.4.2 is required for package management and native dependency auditing.

@@ -3,9 +3,10 @@ import fs from "node:fs";
 import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { GATEWAY, ROOT, VERSION, fixture } from "./mso-gateway-test-fixture";
+import { processRuns } from "./test-support/process-alive";
 
 const pids = new Set<number>();
-function alive(pid: number) { try { process.kill(pid, 0); return true; } catch { return false; } }
+const alive = processRuns;
 afterEach(() => {
   for (const pid of pids) if (alive(pid)) try { process.kill(pid, "SIGTERM"); } catch {}
   pids.clear();
@@ -18,8 +19,8 @@ describe("mso fallback runtime signal safety", () => {
     fs.cpSync(path.join(ROOT, "scripts/lib"), path.join(root, "scripts/lib"), { recursive: true });
     fs.copyFileSync(GATEWAY, path.join(root, "scripts/mso-gateway")); fs.chmodSync(path.join(root, "scripts/mso-gateway"), 0o755);
     fs.writeFileSync(path.join(root, "package.json"), JSON.stringify({ version: VERSION }));
-    fs.mkdirSync(path.join(root, ".next"), { recursive: true }); fs.writeFileSync(path.join(root, ".next/BUILD_ID"), "fixture\n");
-    fs.mkdirSync(path.join(root, "node_modules/next/dist/bin"), { recursive: true });
+    fs.mkdirSync(path.join(root, "frontend/svelte/build"), { recursive: true });
+    fs.writeFileSync(path.join(root, "frontend/svelte/build/index.html"), "<!doctype html><title>mso</title>\n");
     const pidFile = path.join(f.dir, "runtime-pid");
     fs.writeFileSync(path.join(root, "scripts/server.mjs"), `
 import http from 'node:http'; import fs from 'node:fs'; const args=process.argv.slice(2);

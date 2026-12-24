@@ -20,8 +20,8 @@ cd "$ROOT" || exit 1
 . "$ROOT/scripts/lib/update-git-authority.sh"
 # shellcheck source=scripts/lib/update-remote-authority.sh
 . "$ROOT/scripts/lib/update-remote-authority.sh"
-# shellcheck source=scripts/lib/promote-next-build.sh
-. "$ROOT/scripts/lib/promote-next-build.sh"
+# shellcheck source=scripts/lib/promote-build.sh
+. "$ROOT/scripts/lib/promote-build.sh"
 
 LOG="${MSO_UPDATE_LOG:-$HOME/.mso/self-update.log}"
 mkdir -p "$(dirname "$LOG")"
@@ -30,12 +30,12 @@ mkdir -p "$(dirname "$LOG")"
 exec >"$LOG" 2>&1
 
 # systemd hands a unit /usr/local/sbin:…:/usr/bin and nothing else. bun lives in
-# ~/.bun/bin — the same gap that made managed apps read as "not installed".
-export PATH="$HOME/.bun/bin:$HOME/.local/bin:$PATH"
+# ~/.bun/bin and cargo lives in ~/.cargo/bin — include both so Rust + Svelte builds succeed.
+export PATH="$HOME/.bun/bin:$HOME/.cargo/bin:$HOME/.local/bin:$PATH"
 export NO_COLOR=1 TERM=dumb
 
 step() { printf '\n[%s] == %s\n' "$(date -Is)" "$*"; }
-die()  { printf '\n[%s] FAILED: %s\n' "$(date -Is)" "$*"; printf 'the running MSO was left untouched.\n'; exit 1; }
+die()  { printf '\n[%s] FAILED: %s\n' "$(date -Is)" "$*"; printf 'verify the deployment with mso update status.\n'; exit 1; }
 
 REBUILD_ONLY=0
 SHIP_FINALIZE=0
@@ -59,7 +59,7 @@ HEAD_SHA="$(git rev-parse HEAD 2>/dev/null || true)"
 CURRENT_BRANCH="$(git branch --show-current 2>/dev/null || true)"
 # Both channels still require the branch checkout: a tag checkout is not requested,
 # and a detached HEAD cannot be fast-forwarded by the next release.
-[ "$CURRENT_BRANCH" = main ] || die "updates require checkout to be on main (current: ${CURRENT_BRANCH:-detached HEAD})"
+[ "$CURRENT_BRANCH" = main ] || die "updates require checkout to be on main (current: ${CURRENT_BRANCH:-detached HEAD, a pinned release}). For a pinned release, re-run the one-line installer"
 printf 'at %s\n' "${HEAD_SHA:0:7}"
 
 if [ "$SHIP_FINALIZE" -eq 1 ]; then
@@ -107,7 +107,9 @@ if [ "$REBUILD_ONLY" -eq 0 ]; then
     || die "could not compare checkout with $TARGET"
   case "$RELATION" in
     exact) ;;
-    ahead) die "local main is ahead of $TARGET by $AHEAD_COUNT commit(s); refusing to deploy unpushed code" ;;
+    ahead)
+      git log --format='  %h  %s' -5 "$TARGET..HEAD" || true
+      die "local main is ahead of $TARGET by $AHEAD_COUNT commit(s); refusing to deploy unpushed code. Next: run \`git push origin main\` (publish) or \`mso update reconcile\` (archive to rescue/* and fast-forward)" ;;
     diverged)
       # A tag that is not an ancestor of HEAD is a release line the checkout left
       # behind. Deploying it would mean force-moving history, which an unattended
@@ -129,31 +131,42 @@ if [ "$REBUILD_ONLY" -eq 0 ]; then
   step "installing dependencies"
   # Cheap when nothing changed (~250ms), and a pulled commit may have moved a
   # dependency. node-pty is in trustedDependencies, so its native build runs here.
-  bun install || die "bun install failed"
-  node -e "require('node-pty')" || die "node-pty did not load after install — every /api/v1 route imports it"
+  bun install --frozen-lockfile || die "bun install --frozen-lockfile failed"
+  # The UI has its own lockfile; a stale tree would fail verification or ship old code.
+  [ ! -f "$ROOT/frontend/svelte/bun.lock" ] || (cd "$ROOT/frontend/svelte" && bun install --frozen-lockfile) || die "Svelte UI bun install --frozen-lockfile failed"
+  node -e "require('node-pty')" || die "node-pty did not load after install — terminal/PTY routes require it"
 fi
 
-STAGED_NEXT="$ROOT/.next-staged"
-rm -rf "$STAGED_NEXT"
+STAGED_SVELTE="$ROOT/frontend/svelte/.build-staged"
+rm -rf "$STAGED_SVELTE"
+BUILD_HEAD="$(git rev-parse --verify HEAD)" || die "cannot identify update checkout"
+BUILD_SHA="$(git rev-parse --short "$BUILD_HEAD")" || die "cannot identify build revision"
 
 if [ "$SHIP_FINALIZE" -eq 1 ]; then
   step "using the exact commit already proven by the pre-push out-of-tree build"
   [ "$(git rev-parse HEAD)" = "$EXPECTED_SHA" ] && [ -z "$(git status --porcelain)" ] \
     || die "checkout moved before the in-place build"
 else
-  step "verifying compile + browser release gates out-of-tree (staging verified .next)"
-  if ! NEXT_PUBLIC_COMMIT_SHA="$(git rev-parse --short HEAD)" MSO_EXPORT_NEXT_DIR="$STAGED_NEXT" MSO_E2E_JOBS="${MSO_E2E_JOBS:-2}" bash scripts/verify-build.sh; then
-    rm -rf "$STAGED_NEXT"
+  step "verifying compile + browser release gates out-of-tree (staging verified Svelte 5 build)"
+  if ! NEXT_PUBLIC_COMMIT_SHA="$BUILD_SHA" MSO_EXPORT_SVELTE_DIR="$STAGED_SVELTE" MSO_E2E_JOBS="${MSO_E2E_JOBS:-2}" bash scripts/verify-build.sh; then
+    rm -rf "$STAGED_SVELTE"
     die "out-of-tree verification failed at the stage shown above — nothing was deployed"
   fi
 fi
 
-if promote_staged_next_build "$ROOT" "$STAGED_NEXT"; then
-  step "promoted verified .next artifact atomically (skipped duplicate build)"
-else
-  step "building in place"
-  node node_modules/next/dist/bin/next build || die "in-place build failed — check the build output above and disk space"
+if command -v cargo >/dev/null 2>&1 && [ -f "$ROOT/rust-shell/Cargo.toml" ]; then
+  step "building Rust shell host binary (mso-shell-host)"
+  (cd "$ROOT/rust-shell" && cargo build --locked --release --target-dir target --bin mso-shell-host) || die "Rust shell build failed"
 fi
+
+if promote_staged_svelte_build "$ROOT" "$STAGED_SVELTE"; then
+  step "promoted verified Svelte 5 artifact atomically (skipped duplicate build)"
+else
+  step "building Svelte 5 bundle in place"
+  NEXT_PUBLIC_COMMIT_SHA="$BUILD_SHA" bun run svelte:build || die "in-place Svelte build failed — check the build output above and disk space"
+fi
+
+printf '{"buildSha":"%s","buildId":"%s"}\n' "$BUILD_SHA" "$BUILD_SHA" > "$ROOT/frontend/svelte/build/build-meta.json"
 
 step "restarting mso.service (same-user signal; no sudo)"
 # mso.service runs as the owner and has Restart=always. Signalling its MainPID is
@@ -207,11 +220,22 @@ printf 'restarted %s -> %s after %ss\n' "$OLD_PID" "$NEW_PID" "$((RESTART_WAIT_S
 SERVICE_PORT="$(systemctl show -p Environment --value mso.service 2>/dev/null \
   | tr ' ' '\n' | sed -n 's/^PORT=//p' | head -1)"
 PORT="${PORT:-${SERVICE_PORT:-4005}}"
+[[ "$PORT" =~ ^[0-9]{1,5}$ ]] && [ "$PORT" -gt 0 ] && [ "$PORT" -le 65535 ] || die "invalid service port"
 ASSET_BASE="http://127.0.0.1:$PORT"
-# MainPID becomes active before Next binds its socket. Wait for HTTP first, then
-# still verify every asset; a broken asset graph must never be treated as ready.
-node scripts/check-served-assets.mjs "$ASSET_BASE" --wait-ms 30000 \
+# MainPID becomes active before the server binds its socket. Wait for HTTP first,
+# then still verify every asset; a broken asset graph must never be treated as ready.
+# 60s, not 30s: MainPID appears after ~6s but root HTTP 200 measured 14.8s on an idle
+# host and longer under load, so a 30s budget reported a finished deploy as FAILED.
+# 60_000 is also the helper's documented ceiling (waitForServedRoot bounds 1..60000).
+node scripts/check-served-assets.mjs "$ASSET_BASE" --wait-ms 60000 \
   || die "served static asset graph is inconsistent after replacement; use the supported MSO deploy/rebuild lifecycle and inspect ~/.mso/self-update.log"
 
-step "inner update stage complete — now at $(git rev-parse --short HEAD)"
+[ "$(git rev-parse --verify HEAD)" = "$BUILD_HEAD" ] || die "checkout moved during the build"
+curl --noproxy '*' -fsS --max-time 5 "$ASSET_BASE/api/health" 2>/dev/null \
+  | jq -e --arg sha "$BUILD_HEAD" '
+      select(.status == "ok" and .service == "mso") | .buildSha as $running
+      | ($running | test("^[0-9a-f]{7,40}$")) and ($sha | startswith($running))
+    ' >/dev/null 2>&1 \
+  || die "Bun build identity does not match the expected checkout"
+step "Bun build verified. The outer updater will verify Rust after gateway restoration."
 printf 'INNER STAGE COMPLETE\n'

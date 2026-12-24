@@ -1,0 +1,195 @@
+<script lang="ts">
+  import "./AssistantApp.css";
+  import { tick, untrack } from "svelte";
+  import { createAssistantController, initialAssistantState, type AssistantState } from "./assistant-controller";
+  import type { DrawerTab, RoomPage } from "./assistant-types";
+  import { markInterruption } from "./assistant-thread-identity";
+  import type { ComposerSubmission } from "./composer";
+  import AgentBoard from "./AgentBoard.svelte";
+  import ActivityHistory from "./ActivityHistory.svelte";
+  import { chatKey, syncDraft } from "./assistant-drafts";
+  import ChatHeader from "./ChatHeader.svelte";
+  import RoomConversation from "./RoomConversation.svelte";
+  import InspectorDrawer from "./InspectorDrawer.svelte";
+  import ThreadsSidebar from "./ThreadsSidebar.svelte";
+  import { deleteWinStateKey, getWinState, setWinState } from "../shell/window-feature-state";
+
+  let { autoLoadModels = true, winId, role = null }: {
+    autoLoadModels?: boolean; winId?: string; role?: "viewer" | "operator" | "owner" | null;
+  } = $props();
+
+  let view = $state.raw<AssistantState>(initialAssistantState());
+  let drafts = $state<Record<string, string>>({ [chatKey(null)]: "" });
+  let draftKey = $derived(chatKey(view.activeThreadId));
+  let paneWidth = $state(0);
+  let threadsPreference = $state<boolean | undefined>();
+  let compact = $derived(paneWidth < 1100);
+  let mobileInspector = $state(false);
+  let desktopInspector = $state<boolean | undefined>();
+  let showInspector = $derived(compact ? mobileInspector : (desktopInspector ?? !!view.messages.length));
+  let page = $state<RoomPage>("chat");
+  let tab = $state<DrawerTab>("summary");
+  let messageId = $state<string | null>(null);
+  let historyPage = $state(false);
+  let showThreads = $derived(compact ? historyPage && !showInspector : (threadsPreference ?? true));
+  let root: HTMLElement;
+  let textareaEl = $state<HTMLTextAreaElement>();
+  let controller = $state.raw<ReturnType<typeof createAssistantController>>();
+  const refresh = () => { void controller?.refreshInspector(); };
+
+  $effect(() => {
+    const id = winId;
+    if (role !== "owner") {
+      view = initialAssistantState();
+      drafts = {};
+      page = "chat"; mobileInspector = historyPage = false; desktopInspector = undefined; messageId = null;
+      deleteWinStateKey(id, "assistant.drafts");
+      deleteWinStateKey(id, "assistant.conversation");
+      return;
+    }
+    drafts = getWinState(id, "assistant.drafts", { [chatKey(null)]: "" });
+    const restored = getWinState<Partial<AssistantState>>(id, "assistant.conversation", {});
+    view = { ...initialAssistantState(), ...restored };
+    const nextController = createAssistantController((next) => {
+      syncDraft(drafts, view, next);
+      view = next;
+      const { activeThreadId, activeThreadTitle, activeThreadCreatedAt, activePlaybookId, selectedModel, messages, streaming } = next;
+      const retained = streaming ? markInterruption(messages, "Response interrupted. Review the message before retrying.") : messages;
+      setWinState(id, "assistant.conversation", {
+        activeThreadId, activeThreadTitle, activeThreadCreatedAt, activePlaybookId, selectedModel, messages: retained,
+      });
+    }, { restored });
+    controller = nextController;
+    if (autoLoadModels) untrack(() => {
+      void nextController.loadModels();
+      void nextController.loadWorkspace();
+    });
+    return () => { nextController.dispose(); controller = undefined; };
+  });
+
+  $effect(() => {
+    if (role === "owner") setWinState(winId, "assistant.drafts", $state.snapshot(drafts));
+  });
+
+  function submitDraft(payload: ComposerSubmission) {
+    const key = draftKey;
+    if (role !== "owner" || !controller?.submit(payload)) return false;
+    if (payload.recipient.kind === "alfa") drafts[key] = "";
+    messageId = null;
+    if (!matchMedia("(pointer: coarse)").matches) textareaEl?.focus();
+    return true;
+  }
+
+  async function pickStarter(prompt: string) {
+    page = "chat";
+    const draft = drafts[draftKey] ?? "";
+    drafts[draftKey] = draft.trim() ? `${draft}\n${prompt}` : prompt;
+    if (compact) mobileInspector = historyPage = false;
+    await tick();
+    textareaEl?.focus();
+  }
+
+  async function togglePanel(history: boolean, open: boolean) {
+    if (history) {
+      if (compact) historyPage = open;
+      else threadsPreference = open;
+      if (open) mobileInspector = false;
+    } else {
+      if (compact) mobileInspector = open;
+      else desktopInspector = open;
+      historyPage = false;
+    }
+    await tick();
+    const selector = history
+      ? open ? ".threads-pane .find-chat" : ".show-chats"
+      : open ? ".drawer-tabs [aria-selected=true]" : ".tools-toggle";
+    root?.querySelector<HTMLElement>(selector)?.focus();
+  }
+
+  // The shell maps a popped URL to its app, so this opens or focuses the Settings window in place.
+  function openSettings() {
+    history.pushState({ msoPath: "/settings" }, "", "/settings");
+    dispatchEvent(new PopStateEvent("popstate", { state: history.state }));
+  }
+
+  function inspect(id: string) {
+    messageId = id;
+    tab = "summary";
+    void togglePanel(false, true);
+  }
+  function selectPage(next: RoomPage) {
+    page = next;
+    historyPage = mobileInspector = false;
+    void tick().then(() => root?.querySelector<HTMLElement>(".chat-header strong")?.focus());
+  }
+  function selectProfile(id: string | null) {
+    controller?.selectProfile(id);
+    if (!id) controller?.selectPlaybook(null);
+    page = "chat";
+    if (compact) mobileInspector = false;
+    void tick().then(() => textareaEl?.focus());
+  }
+  async function openChat(id?: string) {
+    if (id && view.activeThreadId !== id) await controller?.selectThread(id);
+    if (id && view.activeThreadId !== id) return;
+    if (!id) controller?.newChat();
+    messageId = null;
+    selectPage("chat");
+    await tick();
+    textareaEl?.focus();
+  }
+</script>
+
+<section
+  class="assistant-shell"
+  bind:clientWidth={paneWidth} bind:this={root}
+  aria-label="Alfa Assistant"
+  aria-busy={view.streaming || view.modelsLoading}
+  data-assistant-streaming={view.streaming ? "true" : "false"}
+>
+  {#if role !== "owner"}
+    <p class="feedback pending" role="status">Owner role is required to use Alfa Assistant.</p>
+  {:else}
+  <div class="cockpit-grid" class:compact class:has-threads={showThreads} class:has-inspector={showInspector}>
+    {#if compact && (showThreads || showInspector)}
+      <button class="room-backdrop" type="button" tabindex="-1" aria-label="Close panel" onclick={() => togglePanel(showThreads, false)}></button>
+    {/if}
+    {#if showThreads}
+      <ThreadsSidebar {page} onPage={selectPage} onSettings={openSettings}
+        threads={view.threads} activeThreadId={view.activeThreadId}
+        status={view.threadsStatus} note={view.threadsNote}
+        onSelect={openChat} onNew={() => openChat()}
+        onRename={(id, title) => void controller?.renameThread(id, title)}
+        onReload={() => void controller?.loadThreads()}
+        onDelete={async (id) => {
+          if (!await controller?.deleteThread(id)) return false;
+          delete drafts[chatKey(id)];
+          return true;
+        }}
+        onClose={() => togglePanel(true, false)}
+      />
+    {/if}
+
+    <div class="chat-pane" class:entry-chat={page === "chat" && !view.messages.length} inert={compact && (showThreads || showInspector)}>
+      <ChatHeader title={page === "agents" ? "Agents" : page === "activity" ? "Activity history" : view.activeThreadTitle}
+        {showThreads} {showInspector} busy={view.profilesStatus === "loading"} onRefresh={refresh}
+        onHistory={() => togglePanel(true, true)} onNew={() => openChat()}
+        onTools={() => togglePanel(false, !showInspector)}
+      />
+      {#if page === "agents"}
+        <AgentBoard {view} onRefresh={refresh} onSelectProfile={selectProfile} onInspect={inspect} />
+      {:else if page === "activity"}
+        <ActivityHistory {view} onRefresh={refresh} onInspect={inspect} />
+      {:else if controller}
+        <RoomConversation {view} {controller} {draftKey} bind:draft={drafts[draftKey]} bind:textareaEl
+          hidden={compact && (historyPage || showInspector)} {openSettings} {pickStarter} {submitDraft} onInspect={inspect} />
+      {/if}
+    </div>
+
+    {#if showInspector}
+      <InspectorDrawer {compact} {view} {messageId} bind:tab onSelectProfile={selectProfile} onSelectPlaybook={(id) => controller?.selectPlaybook(id)}
+        onPickStarter={pickStarter} onRefresh={refresh} onClose={() => togglePanel(false, false)} />
+    {/if}
+  </div>
+  {/if}
+</section>

@@ -1,4 +1,6 @@
-import { convexDeploymentName, type FetchLike } from "./convex-cloud-core";
+import { convexDeploymentName, resolveConvexDeploymentOrigin, type FetchLike } from "./convex-cloud-core";
+import { readInfraProvider } from "./store";
+import { deploymentNameFromConvexKey } from "./convex-deployment-key";
 import {
   convexCliEnv,
   convexProjectContext,
@@ -26,16 +28,16 @@ export async function deployConvexCloudProject(
   deps: RunnerDeps = {},
 ) {
   const deployment = convexDeploymentName(input.deploymentName);
-  const token = await convexCloudManagementToken();
+  const values = await readInfraProvider("convex-cloud");
+  const directKey = values.deployKey;
+  const keyTarget = directKey && deploymentNameFromConvexKey(directKey);
+  if (directKey && (values.deploymentName !== deployment || (keyTarget && keyTarget !== deployment)))
+    throw new IntegrationError("convex_deploy_key_target_mismatch", 409);
   const { project, executable } = await convexProjectContext(input.projectPath);
   const fetchImpl = deps.fetchImpl ?? fetch;
   const execute = deps.runCli ?? runConvexCli;
 
-  return withConvexEphemeralDeployKey(
-    deployment,
-    token,
-    ["deployment:deploy"],
-    async (deployKey) => {
+  const deploy = async (deployKey: string) => {
       const result = await execute(executable, ["deploy", "--yes"], {
         cwd: project,
         env: convexCliEnv(deployKey),
@@ -48,9 +50,23 @@ export async function deployConvexCloudProject(
         deployed: true,
         durationMs: result.durationMs,
       };
-    },
-    fetchImpl,
-  );
+    };
+  try {
+    if (directKey) {
+      // Resolve and pin the target before using the stored credential.
+      await resolveConvexDeploymentOrigin(deployment, directKey, fetchImpl);
+      return await deploy(directKey);
+    }
+    const token = await convexCloudManagementToken();
+    return await withConvexEphemeralDeployKey(deployment, token, ["deployment:deploy"], deploy, fetchImpl);
+  } catch (error) {
+    if (error instanceof IntegrationError && error.code === "convex_cloud_http_404") {
+      const inaccessible = new IntegrationError("convex_deployment_not_accessible_with_this_token", 409);
+      inaccessible.message = "This Convex connection cannot access the deployment. Check its name and select a connection with access to its team.";
+      throw inaccessible;
+    }
+    throw error;
+  }
 }
 
 export async function importConvexCloudSnapshot(

@@ -4,7 +4,7 @@
 > tools, trusted skills, project function capabilities, OAuth/scope behavior, and client
 > action definitions without guessing. Protocol and security authority remains
 > [`MCP.md`](./MCP.md); Alfa/Tool/Skill/Playbook semantics remain
-> [`frontend/slices/assistant/CONTRACT.md`](../frontend/slices/assistant/CONTRACT.md).
+> [`lib/mcp/tools.ts`](../lib/mcp/tools.ts).
 
 ## 1. Default loop: observe → map → bound → reverse-engineer → change → prove
 
