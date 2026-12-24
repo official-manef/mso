@@ -1,0 +1,15 @@
+{
+	"source": "8ca1be2550b7b9fbfb7f972d8bcaa5c8794cd70d",
+	"starterVersion": "1.0.0",
+	"generator": 3,
+	"profile": "rust",
+	"slug": "mso-demo",
+	"installed": {
+		"convex": false,
+		"storage": false,
+		"analytics": false,
+		"rust": true,
+		"demo": false
+	},
+	"lastMigration": null
+}

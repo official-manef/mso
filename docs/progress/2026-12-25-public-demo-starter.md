@@ -1,0 +1,26 @@
+# Public Svelte demo and Rust preview
+
+The deployed demo is a static SvelteKit build with synthetic data. The public banner now
+keeps the product name and demo label together. The size switcher offers only viewports
+smaller than the available space. The build ID remains selectable on wide screens.
+
+The local preview imports the Rust profile from
+`rahmanef63/template-svelte-rust-starter` at the commit recorded in
+`frontend/svelte/tooling/starter/starter-origin.json`. The bundled MIT notice covers
+the starter files in that folder. It does not change the product license.
+
+## Run from frontend/svelte
+
+1. Run `bun install --frozen-lockfile --ignore-scripts`, then `MSO_DEMO_MODE=1 bun run build`.
+2. Run `bun run check`, `bun run test` and `bun run test:api`.
+3. In one shell, run `RUST_BIND=127.0.0.1:8788 bun run dev:api`.
+4. In a second shell with `MSO_SVELTE_API_ORIGIN` unset, run `bun run preview:starter`.
+5. Open `http://127.0.0.1:4173/` and check the device buttons and offline desktop.
+   Request `GET /api/backend/health` on that origin. Expect the Axum version and status.
+   Stop the starter API and expect 502 while the desktop still works.
+
+The preview rejects a non-demo manifest, uses Vite's static preview on loopback and
+loads no cockpit proxy configuration. The health request carries no cookies or user
+parameters. The hosted demo still builds with its existing Vercel settings and frame
+policy. No service installation or changes to host APIs, auth, native Rust host or
+terminal are required. Revert the demo branch change to roll back.
