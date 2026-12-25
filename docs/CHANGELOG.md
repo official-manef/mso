@@ -4,6 +4,12 @@
 Newest first. `docs/PROGRESS.md` is the source of truth for *why* a change was made;
 this is the *what*, and it is what Settings → Account → About shows as “What's new”.
 
+## 2026-12-25
+
+**Docs**
+
+- `demo` document the Svelte cockpit proxy setting for local previews
+
 ## 2026-12-24
 
 **Added**
@@ -1557,14 +1563,3 @@ this is the *what*, and it is what Settings → Account → About shows as “Wh
 **Chores**
 
 - `cli` normalize password test file modes
-
-## 2026-10-15
-
-**Fixed**
-
-- `security-core` parse the provider case arm on its own lines
-- `oauth` re-register a cached public client id on demand
-
-**Faster**
-
-- `appshell` memoise chat rows and show human tool identity
