@@ -8,6 +8,7 @@ this is the *what*, and it is what Settings → Account → About shows as “Wh
 
 **Fixed**
 
+- `demo` describe the public sample workspace in the generated HTML
 - `demo` build static previews from either Vercel project root
 
 **Docs**
