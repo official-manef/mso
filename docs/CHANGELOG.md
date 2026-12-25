@@ -16,6 +16,7 @@ this is the *what*, and it is what Settings → Account → About shows as “Wh
 
 **CI**
 
+- `demo` review locked crates directly on forks without a dependency graph
 - `demo` verify upstream release records and run full preflight on the fork
 
 ## 2026-12-24
