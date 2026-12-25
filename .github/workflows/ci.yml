@@ -12,6 +12,9 @@ on:
 permissions:
   contents: read
 
+env:
+  DEMO_REVIEW: ${{ github.repository == 'official-manef/mso' && github.event_name == 'workflow_dispatch' && startsWith(github.ref, 'refs/heads/integration/public-demo-') }}
+
 # Only a pull request may cancel its predecessor. Every other run gets its own group: a shared one
 # let the nightly audit or the next merge cancel the only verification of a commit on main.
 concurrency:
@@ -90,6 +93,13 @@ jobs:
 
       - name: Validate installer syntax
         run: bash -n scripts/install.sh && bash -n scripts/install-core.sh
+
+      - name: Verify the demo mirror's upstream release record
+        if: env.DEMO_REVIEW == 'true'
+        run: |
+          git fetch --no-tags https://github.com/rahmanef63/mso.git refs/tags/v0.3.0:refs/tags/v0.3.0
+          test "$(git rev-parse refs/tags/v0.3.0)" = 40c25e894623b7bce8c6bed36a4ff97d190f7ef6
+          git merge-base --is-ancestor 'refs/tags/v0.3.0^{commit}' HEAD
 
       # The public bootstrap must install an annotated vX.Y.Z tag, never moving main.
       - name: Check installer release pin
@@ -193,13 +203,35 @@ jobs:
     timeout-minutes: 5
     outputs:
       run: ${{ steps.check.outputs.run }}
+      source: ${{ steps.upstream.outputs.source }}
+      revision: ${{ steps.upstream.outputs.revision }}
     steps:
       - name: Checkout
-        if: github.event_name == 'pull_request'
+        if: github.event_name == 'pull_request' || env.DEMO_REVIEW == 'true'
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
           persist-credentials: false
+
+      # The native installer accepts only a genuine upstream checkout. Fail on any host drift.
+      - name: Prove the mirror has the same native sources as the upstream checkout
+        if: env.DEMO_REVIEW == 'true'
+        id: upstream
+        run: |
+          pin=f16b5dc69109b95a82e83ab0b93ac1efac077008
+          git merge-base --is-ancestor "$pin" HEAD
+          git diff --exit-code --name-only "$pin" HEAD -- . \
+            ':(exclude).env.example' ':(exclude).github/workflows/ci.yml' \
+            ':(exclude)docs/CHANGELOG.md' ':(exclude)docs/progress/**' \
+            ':(exclude)vercel.json' ':(exclude)frontend/svelte/vercel.json' \
+            ':(exclude)frontend/svelte/tests/**' ':(exclude)frontend/svelte/tooling/starter/**' \
+            ':(exclude)frontend/svelte/src/lib/demo/**' ':(exclude)frontend/svelte/package.json'
+          # Only these three local scripts may differ. Check dependency and build inputs too.
+          manifest=frontend/svelte/package.json
+          diff -u <(git show "$pin:$manifest" | jq -S .) \
+            <(jq -S 'del(.scripts["dev:api", "test:api", "preview:starter"])' "$manifest")
+          echo "source=rahmanef63/mso" >> "$GITHUB_OUTPUT"
+          echo "revision=$pin" >> "$GITHUB_OUTPUT"
 
       - name: Decide whether native host matrix applies
         id: check
@@ -234,6 +266,8 @@ jobs:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          repository: ${{ needs.native-host-scope.outputs.source || github.repository }}
+          ref: ${{ needs.native-host-scope.outputs.revision || github.sha }}
           persist-credentials: false
 
       - name: Setup bun
@@ -251,6 +285,56 @@ jobs:
 
       - name: Health check on loopback
         run: node scripts/native-host-smoke.mjs
+
+  demo-preflight:
+    name: Demo preflight
+    if: github.repository == 'official-manef/mso' && github.event_name == 'workflow_dispatch' && startsWith(github.ref, 'refs/heads/integration/public-demo-')
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      VITEST_MAX_WORKERS: 2
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6
+        with:
+          bun-version: 1.4.2
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+        with:
+          node-version: 22
+      - name: Review demo dependency changes
+        uses: actions/dependency-review-action@bbc44d14a204704ccc493733616cd1e93a0321ec
+        with:
+          base-ref: refs/heads/deploy/public-svelte-demo
+          head-ref: ${{ github.sha }}
+          fail-on-severity: high
+      - name: Verify candidate and prepare isolated test tools
+        run: |
+          umask 077
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          git merge-base --is-ancestor origin/deploy/public-svelte-demo HEAD
+          git switch -c demo-review-"$GITHUB_RUN_ID"
+          bun install --frozen-lockfile
+          bun run svelte:install
+          bash scripts/provision-forge-sandbox.sh
+          node_modules/.bin/playwright install --with-deps chromium
+      - name: Static demo, frontend tests and locked Rust starter
+        run: |
+          umask 077
+          cd frontend/svelte
+          MSO_DEMO_MODE=1 bun run build
+          bun run test
+          bun run test:api
+      - name: Check changes against the demo branch
+        run: |
+          umask 077
+          bun run gate:smart --base origin/deploy/public-svelte-demo
+      - name: Verify full committed checkout and isolated browser build
+        run: bun run pr:local
+      - name: Run the pinned Docker scanners
+        run: bun run pr:security
 
   dependency-watch:
     name: Scheduled dependency audit

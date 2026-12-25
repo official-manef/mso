@@ -31,3 +31,16 @@ The two Vercel projects start in different directories. The project under
 `frontend/svelte` uses its own relative commands and output path. Both projects
 build the same synthetic workspace. `tests/demo-vercel.test.ts` verifies that
 both configurations retain the same routes, frame policy and install flags.
+
+## CI on the Manef fork
+
+Dispatch CI on the `integration/public-demo-` branch. The static checks fetch
+the original annotated release tag into the runner and verify its object ID
+and ancestry. No remote tag or Git origin is changed.
+
+The native installer requires the upstream repository. The native matrix uses
+the pinned upstream parent of this demo after checking host source equivalence
+and comparing package manifests. A divergent host stops the job. The candidate
+itself runs the existing build, unit, browser and security checks, plus a
+separate demo preflight with the starter tests and both repository PR gates.
+The workflow does not deploy the demo or update a running host.
