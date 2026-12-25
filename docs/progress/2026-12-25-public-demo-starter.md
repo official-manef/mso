@@ -44,3 +44,11 @@ and comparing package manifests. A divergent host stops the job. The candidate
 itself runs the existing build, unit, browser and security checks, plus a
 separate demo preflight with the starter tests and both repository PR gates.
 The workflow does not deploy the demo or update a running host.
+
+The fork returned HTTP 403 from the dependency graph comparison. The demo
+review compares existing manifests and locks to the target branch, allows
+only the three new Svelte commands and the starter Cargo files, and checks
+every resolved crate and version against GitHub reviewed advisories and
+malware records. An unavailable advisory feed fails the check. Security Core
+also inspects the locks with OSV and Trivy. The main-branch Dependency Review
+workflow and project permissions are unchanged.

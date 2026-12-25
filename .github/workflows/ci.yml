@@ -304,12 +304,6 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
         with:
           node-version: 22
-      - name: Review demo dependency changes
-        uses: actions/dependency-review-action@bbc44d14a204704ccc493733616cd1e93a0321ec
-        with:
-          base-ref: refs/heads/deploy/public-svelte-demo
-          head-ref: ${{ github.sha }}
-          fail-on-severity: high
       - name: Verify candidate and prepare isolated test tools
         run: |
           umask 077
@@ -335,6 +329,32 @@ jobs:
         run: bun run pr:local
       - name: Run the pinned Docker scanners
         run: bun run pr:security
+      # Forks can lack a dependency graph. Review every locked version directly on GitHub.
+      - name: Review demo dependency changes against GitHub advisories
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          git diff --exit-code --name-only origin/deploy/public-svelte-demo HEAD -- \
+            ':(glob)**/Cargo.lock' ':(glob)**/Cargo.toml' ':(glob)**/package.json' \
+            ':(glob)**/bun.lock' ':(glob)**/package-lock.json' \
+            ':(exclude)frontend/svelte/package.json' ':(exclude)frontend/svelte/tooling/starter/backend/Cargo.*'
+          manifest=frontend/svelte/package.json
+          git show "origin/deploy/public-svelte-demo:$manifest" | jq -S . > "$RUNNER_TEMP/base-package.json"
+          jq -S 'del(.scripts["dev:api", "test:api", "preview:starter"])' "$manifest" > "$RUNNER_TEMP/demo-package.json"
+          diff -u "$RUNNER_TEMP/base-package.json" "$RUNNER_TEMP/demo-package.json"
+          cd frontend/svelte/tooling/starter/backend
+          cargo metadata --locked --format-version 1 > "$RUNNER_TEMP/starter.json"
+          jq -e 'all(.packages[]; (.source == "registry+https://github.com/rust-lang/crates.io-index") or
+            (.source == null and .name == "starter-api"))' "$RUNNER_TEMP/starter.json"
+          affects=$(jq -r '[.packages[] | select(.source) | .name + "@" + .version] |
+            if length > 0 and length <= 100 then join(",") else error("Unexpected crate count") end' "$RUNNER_TEMP/starter.json")
+          echo "Checking $affects"
+          for kind in reviewed malware; do
+            gh api -X GET /advisories -f ecosystem=rust -f affects="$affects" -f type="$kind" \
+              --paginate --slurp > "$RUNNER_TEMP/$kind.json"
+            jq -e 'length > 0 and all(.[]; type == "array") and (flatten | length == 0)' "$RUNNER_TEMP/$kind.json"
+          done
 
   dependency-watch:
     name: Scheduled dependency audit
