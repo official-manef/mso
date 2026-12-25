@@ -6,9 +6,17 @@ this is the *what*, and it is what Settings → Account → About shows as “Wh
 
 ## 2026-12-25
 
+**Fixed**
+
+- `demo` build static previews from either Vercel project root
+
 **Docs**
 
 - `demo` document the Svelte cockpit proxy setting for local previews
+
+**CI**
+
+- `demo` verify upstream release records and run full preflight on the fork
 
 ## 2026-12-24
 
