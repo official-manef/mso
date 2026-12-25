@@ -24,3 +24,10 @@ loads no cockpit proxy configuration. The health request carries no cookies or u
 parameters. The hosted demo still builds with its existing Vercel settings and frame
 policy. No service installation or changes to host APIs, auth, native Rust host or
 terminal are required. Revert the demo branch change to roll back.
+
+## Static previews
+
+The two Vercel projects start in different directories. The project under
+`frontend/svelte` uses its own relative commands and output path. Both projects
+build the same synthetic workspace. `tests/demo-vercel.test.ts` verifies that
+both configurations retain the same routes, frame policy and install flags.
